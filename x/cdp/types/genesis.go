@@ -64,11 +64,11 @@ func (gs GenesisState) Validate() error {
 	}
 
 	if err := sdk.ValidateDenom(gs.DebtDenom); err != nil {
-		return fmt.Errorf(fmt.Sprintf("debt denom invalid: %v", err))
+		return fmt.Errorf("debt denom invalid: %w", err)
 	}
 
 	if err := sdk.ValidateDenom(gs.GovDenom); err != nil {
-		return fmt.Errorf(fmt.Sprintf("gov denom invalid: %v", err))
+		return fmt.Errorf("gov denom invalid: %w", err)
 	}
 
 	return nil

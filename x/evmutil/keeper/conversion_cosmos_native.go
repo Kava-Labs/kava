@@ -1,7 +1,6 @@
 package keeper
 
 import (
-	"fmt"
 
 	errorsmod "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -23,7 +22,7 @@ func (k *Keeper) ConvertCosmosCoinToERC20(
 	// check that the conversion is allowed
 	tokenInfo, allowed := k.GetAllowedTokenMetadata(ctx, amount.Denom)
 	if !allowed {
-		return errorsmod.Wrapf(types.ErrSDKConversionNotEnabled, amount.Denom)
+		return errorsmod.Wrap(types.ErrSDKConversionNotEnabled, amount.Denom)
 	}
 
 	// send coins from initiator to the module account
@@ -71,7 +70,7 @@ func (k *Keeper) ConvertCosmosCoinFromERC20(
 	contractAddress, found := k.GetDeployedCosmosCoinContract(ctx, coin.Denom)
 	if !found {
 		// no contract deployed
-		return errorsmod.Wrapf(types.ErrInvalidCosmosDenom, fmt.Sprintf("no erc20 contract found for %s", coin.Denom))
+		return errorsmod.Wrapf(types.ErrInvalidCosmosDenom, "no erc20 contract found for %s", coin.Denom)
 	}
 
 	// verify sufficient balance

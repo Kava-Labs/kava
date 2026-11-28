@@ -1,10 +1,10 @@
+version: "2"
 run:
-  timeout: 20m # set maximum time allowed for the linter to run. If the linting process exceeds this duration, it will be terminated
-  modules-download-mode: readonly # Ensures that modules are not modified during the linting process
-  allow-parallel-runners: true # enables parallel execution of linters to speed up linting process
-
+  timeout: 20m
+  modules-download-mode: readonly
+  allow-parallel-runners: true
 linters:
-  disable-all: true
+  default: none
   enable:
     - asasalint
     - asciicheck
@@ -14,114 +14,103 @@ linters:
     - contextcheck
     - decorder
     - dogsled
-    #    - dupl
-    #    - dupword
     - durationcheck
     - errcheck
     - errchkjson
     - errname
     - errorlint
-    #    - exhaustive
-    - exportloopref
     - funlen
-    - gci
     - ginkgolinter
     - gocheckcompilerdirectives
-    #    - gochecknoglobals
-    #    - gochecknoinits
     - goconst
     - gocritic
     - godox
-    - gofmt
-    #    - gofumpt
     - goheader
-    - goimports
-    - mnd
-    #    - gomodguard
     - goprintffuncname
     - gosec
-    - gosimple
     - govet
     - grouper
     - importas
     - ineffassign
-    #    - interfacebloat
     - lll
     - loggercheck
     - makezero
     - mirror
     - misspell
+    - mnd
     - musttag
-    #    - nakedret
-    #    - nestif
     - nilerr
-    #    - nilnil
-    #    - noctx
     - nolintlint
-    #    - nonamedreturns
     - nosprintfhostport
     - prealloc
     - predeclared
     - promlinter
-    #    - reassign
     - revive
     - rowserrcheck
     - staticcheck
-    #    - stylecheck
     - tagalign
-    #    - testpackage
-    #    - thelper
-    #    - tparallel
-    - typecheck
-    #    - unconvert
     - unparam
     - unused
-    #    - usestdlibvars
     - wastedassign
-    #    - whitespace
     - wrapcheck
-
-issues:
-  exclude-rules:
-    # Disable funlen for "func Test..." or func (suite *Suite) Test..." type functions
-    # These functions tend to be descriptive and exceed length limits.
-    - source: "^func (\\(.*\\) )?Test"
-      linters:
-        - funlen
-
-linters-settings:
-  errcheck:
-    check-blank: true # check for assignments to the blank identifier '_' when errors are returned
-    check-type-assertions: false # check type assertion
-  exhaustive:
-    default-signifies-exhaustive: false # exhaustive handling of error types
-  gci:
-    sections: # defines the order of import sections
-      - standard
-      - default
-      - localmodule
-  goconst:
-    min-len: 3 # min length for string constants to be checked
-    min-occurrences: 3 # min occurrences of the same constant before it's flagged
-  godox:
-    keywords: # specific keywords to flag for further action
-      - BUG
-      - FIXME
-      - HACK
-  gosec:
-    exclude-generated: true
-  lll:
-    line-length: 120
-  misspell:
-    locale: US
-    ignore-words:
-      - expect
-  nolintlint:
-    require-explanation: true
-    require-specific: true
-  prealloc:
-    simple: true # enables simple preallocation checks
-    range-loops: true # enabled preallocation checks in range loops
-    for-loops: false # disables preallocation checks in for loops
-  unparam:
-    check-exported: true # checks exported functions and methods for unused params
+  settings:
+    errcheck:
+      check-type-assertions: false
+      check-blank: true
+    exhaustive:
+      default-signifies-exhaustive: false
+    goconst:
+      min-len: 3
+      min-occurrences: 3
+    godox:
+      keywords:
+        - BUG
+        - FIXME
+        - HACK
+    lll:
+      line-length: 120
+    misspell:
+      locale: US
+      ignore-rules:
+        - expect
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    prealloc:
+      simple: true
+      range-loops: true
+      for-loops: false
+    unparam:
+      check-exported: true
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+    rules:
+      - linters:
+          - funlen
+        source: ^func (\(.*\) )?Test
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
+formatters:
+  enable:
+    - gci
+    - gofmt
+    - goimports
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - localmodule
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
