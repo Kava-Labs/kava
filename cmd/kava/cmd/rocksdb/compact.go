@@ -189,7 +189,7 @@ func registerSignalHandler(
 	logger log.Logger,
 	done chan bool,
 ) {
-	// https://github.com/facebook/rocksdb/wiki/RocksDB-FAQ
+	// https://github.com/meta/rocksdb/wiki/RocksDB-FAQ
 	// Q: Can I close the DB when a manual compaction is in progress?
 	//
 	// A: No, it's not safe to do that. However, you call
