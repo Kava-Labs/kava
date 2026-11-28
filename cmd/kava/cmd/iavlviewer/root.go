@@ -1,20 +1,21 @@
 package iavlviewer
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
-	"os"
+	"io"
 	"strconv"
 
 	"cosmossdk.io/log"
-	dbm "github.com/cosmos/cosmos-db"
+	dbm "github.com/cometbft/cometbft-db"
 	"github.com/cosmos/cosmos-sdk/client"
 	"github.com/cosmos/cosmos-sdk/server"
 	"github.com/cosmos/cosmos-sdk/store/wrapper"
-	ethermintserver "github.com/evmos/ethermint/server"
-	"github.com/spf13/cobra"
-
 	"github.com/cosmos/iavl"
 	iavldb "github.com/cosmos/iavl/db"
+	ethermintserver "github.com/evmos/ethermint/server"
+	"github.com/spf13/cobra"
 )
 
 const (
@@ -35,52 +36,48 @@ func NewCmd(opts ethermintserver.StartOptions) *cobra.Command {
 	return cmd
 }
 
-func parseVersion(arg string) (int, error) {
-	version, err := strconv.Atoi(arg)
-	if err != nil {
-		return 0, fmt.Errorf("invalid version number: '%s'", arg)
-	}
-	return version, nil
-}
-
-func openPrefixTree(opts ethermintserver.StartOptions, cmd *cobra.Command, prefix string, version int) (*iavl.MutableTree, error) {
-	clientCtx := client.GetClientContextFromCmd(cmd)
-	ctx := server.GetServerContextFromCmd(cmd)
-	ctx.Config.SetRoot(clientCtx.HomeDir)
-
-	db, err := opts.DBOpener(ctx.Viper, clientCtx.HomeDir, server.GetAppDBBackend(ctx.Viper))
-	if err != nil {
-		return nil, fmt.Errorf("failed to open database at %s: %s", clientCtx.HomeDir, err)
-	}
-	defer func() {
-		if err := db.Close(); err != nil {
-			ctx.Logger.Error("error closing db", "error", err.Error())
+// runWithTree keeps the underlying database open while the command reads lazy IAVL nodes.
+func runWithTree(
+	opts ethermintserver.StartOptions,
+	inspect func(io.Writer, *iavl.MutableTree) error,
+) func(*cobra.Command, []string) error {
+	return func(cmd *cobra.Command, args []string) (err error) {
+		var version int64
+		if len(args) > 1 {
+			version, err = strconv.ParseInt(args[1], 10, 64)
+			if err != nil {
+				return fmt.Errorf("invalid version number %q: %w", args[1], err)
+			}
 		}
-	}()
 
-	cosmosdb := wrapper.NewCosmosDB(db)
+		clientCtx := client.GetClientContextFromCmd(cmd)
+		ctx := server.GetServerContextFromCmd(cmd)
+		ctx.Config.SetRoot(clientCtx.HomeDir)
+		db, err := opts.DBOpener(ctx.Viper, clientCtx.HomeDir, server.GetAppDBBackend(ctx.Viper))
+		if err != nil {
+			return fmt.Errorf("failed to open database at %s: %w", clientCtx.HomeDir, err)
+		}
+		defer func() { err = errors.Join(err, db.Close()) }()
 
-	tree, err := readTree(cosmosdb, version, []byte(prefix))
-	if err != nil {
-		return nil, fmt.Errorf("failed to read tree with prefix %s: %s", prefix, err)
+		store := db
+		if args[0] != "" {
+			store = dbm.NewPrefixDB(db, []byte(args[0]))
+		}
+		// Inspect the committed tree without upgrading fast storage on disk.
+		tree := iavl.NewMutableTree(iavldb.NewWrapper(wrapper.NewCosmosDB(store)), DefaultCacheSize, true, log.NewNopLogger())
+		defer func() { err = errors.Join(err, tree.Close()) }()
+		latest, err := tree.LoadVersion(version)
+		if err != nil {
+			return fmt.Errorf("failed to read tree with prefix %s: %w", args[0], err)
+		}
+		out := bufio.NewWriter(cmd.OutOrStdout())
+		fmt.Fprintf(out, "Latest version: %d\nGot version: %d\n", latest, version)
+		if err := inspect(out, tree); err != nil {
+			return err
+		}
+		if err := out.Flush(); err != nil {
+			return fmt.Errorf("writing viewer output: %w", err)
+		}
+		return nil
 	}
-	return tree, nil
-}
-
-// ReadTree loads an iavl tree from the directory
-// If version is 0, load latest, otherwise, load named version
-// The prefix represents which iavl tree you want to read. The iaviwer will always set a prefix.
-func readTree(db dbm.DB, version int, prefix []byte) (*iavl.MutableTree, error) {
-	if len(prefix) != 0 {
-		db = dbm.NewPrefixDB(db, prefix)
-	}
-
-	tree := iavl.NewMutableTree(iavldb.NewWrapper(db), DefaultCacheSize, false, log.NewLogger(os.Stdout))
-	ver, err := tree.LoadVersion(int64(version))
-	if err != nil {
-		return nil, err
-	}
-	fmt.Printf("Latest version: %d\n", ver)
-	fmt.Printf("Got version: %d\n", version)
-	return tree, err
 }

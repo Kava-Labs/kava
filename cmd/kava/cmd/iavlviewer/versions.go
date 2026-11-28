@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/cosmos/iavl"
@@ -12,32 +13,20 @@ import (
 )
 
 func newVersionsCmd(opts ethermintserver.StartOptions) *cobra.Command {
-	cmd := &cobra.Command{
+	return &cobra.Command{
 		Use:   "versions <prefix>",
 		Short: "Print all versions of iavl tree",
 		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			prefix := args[0]
-			tree, err := openPrefixTree(opts, cmd, prefix, 15)
-			if err != nil {
-				return err
-			}
-
-			printVersions(tree)
-
-			return nil
-		},
+		RunE:  runWithTree(opts, printVersions),
 	}
-
-	return cmd
 }
 
-func printVersions(tree *iavl.MutableTree) {
-	versions := tree.AvailableVersions()
-	fmt.Println("Available versions:")
-	for _, v := range versions {
-		fmt.Printf("  %d\n", v)
+func printVersions(out io.Writer, tree *iavl.MutableTree) error {
+	fmt.Fprintln(out, "Available versions:")
+	for _, version := range tree.AvailableVersions() {
+		fmt.Fprintf(out, "  %d\n", version)
 	}
+	return nil
 }
 
 // parseWeaveKey assumes a separating : where all in front should be ascii,

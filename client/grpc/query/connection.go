@@ -7,10 +7,11 @@ import (
 	"net/url"
 
 	"github.com/cosmos/cosmos-sdk/codec"
-	"github.com/kava-labs/kava/app"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+
+	"github.com/kava-labs/kava/app"
 )
 
 // newGrpcConnection parses a GRPC endpoint and creates a connection to it
@@ -38,14 +39,14 @@ func newGrpcConnection(ctx context.Context, endpoint string) (*grpc.ClientConn, 
 	grpcCodec := protoCodec.GRPCCodec()
 
 	secureOpt := grpc.WithTransportCredentials(creds)
-	grpcConn, err := grpc.DialContext(
+	grpcConn, err := grpc.DialContext( //nolint:staticcheck // Keep the existing eager dial and resolver.
 		ctx,
 		grpcUrl.Host,
 		secureOpt,
 		grpc.WithDefaultCallOptions(grpc.ForceCodec(grpcCodec)),
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("dialing gRPC endpoint: %w", err)
 	}
 
 	return grpcConn, nil
