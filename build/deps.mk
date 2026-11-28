@@ -30,6 +30,8 @@ DIRS := $(BUILD_CACHE_DIR) $(BIN_DIR)
 GO_BIN ?= go
 PROTOC_VERSION ?= v25.1
 BUF_VERSION ?= v1.28.1
+# Go 1.27 changed gzip output. Keep generated descriptor bytes reproducible.
+PROTOC_GEN_GOCOSMOS_TOOLCHAIN := go1.26.11
 PROTOC_GEN_GOCOSMOS_VERSION ?= $(shell $(GO_BIN) list -m -f '{{.Version}}' github.com/cosmos/gogoproto)
 PROTOC_GEN_GRPC_GATEWAY_VERSION ?= $(shell $(GO_BIN) list -m github.com/grpc-ecosystem/grpc-gateway| sed 's:.* ::')
 PROTOC_GEN_DOC_VERSION ?= v1.5.1
@@ -105,7 +107,7 @@ $(BUF): $(BUF_VERSION_FILE)
 ################################################################################
 ###                             gocomos proto plugin                         ###
 ################################################################################
-PROTOC_GEN_GOCOSMOS_VERSION_FILE := $(BUILD_CACHE_DIR)/protoc-gen-gocosmos-$(PROTOC_GEN_GOCOSMOS_VERSION).version
+PROTOC_GEN_GOCOSMOS_VERSION_FILE := $(BUILD_CACHE_DIR)/protoc-gen-gocosmos-$(PROTOC_GEN_GOCOSMOS_VERSION)-$(PROTOC_GEN_GOCOSMOS_TOOLCHAIN).version
 
 $(PROTOC_GEN_GOCOSMOS_VERSION_FILE):
 	@echo "installing protoc-gen-gocosmos..."
@@ -116,7 +118,7 @@ $(PROTOC_GEN_GOCOSMOS_VERSION_FILE):
 	git clone -q https://github.com/cosmos/gogoproto.git; \
 	cd gogoproto; \
 	git checkout -q $(PROTOC_GEN_GOCOSMOS_VERSION); \
-	GOBIN=$(ROOT_DIR)/$(BIN_DIR) $(GO_BIN) install ./protoc-gen-gocosmos
+	GOBIN=$(ROOT_DIR)/$(BIN_DIR) GOTOOLCHAIN=$(PROTOC_GEN_GOCOSMOS_TOOLCHAIN) $(GO_BIN) install ./protoc-gen-gocosmos
 	@rm -rf $(BUILD_CACHE_DIR)/protoc-gen-gocosmos
 
 PROTOC_GEN_GOCOSMOS := $(BIN_DIR)/protoc-gen-gocosmos
