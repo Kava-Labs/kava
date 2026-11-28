@@ -812,11 +812,11 @@ github.com/julienschmidt/httprouter v1.2.0/go.mod h1:SYymIcj16QtmaHHD7aYtjjsJG7V
 github.com/julienschmidt/httprouter v1.3.0/go.mod h1:JR6WtHb+2LUe8TCKY3cZOxFyyO8IZAc4RVcycCCAKdM=
 github.com/kava-labs/cometbft v0.37.18-kava.1 h1:Gfocqy4pmT2SYo6Gjh8AZ0lhV8hzqGQZOw4U/DasXII=
 github.com/kava-labs/cometbft v0.37.18-kava.1/go.mod h1:t/BvwfSJKt2HUHX01L6y1+uw+LOoxU6hFj447wOB5IA=
-github.com/kava-labs/cosmos-sdk v0.47.17-iavl-v1-kava.1 h1:EEpvjjB55vYiyMFetEWeujOEAWeJb2X5g1Sj0DucyDs=
+github.com/kava-labs/cosmos-sdk v0.47.17-iavl-v1-kava.1 h1:Xt1H8j26GLkpMVFPJHx7Xm4etcPevpapb5PQDgHRr4k=
 github.com/kava-labs/cosmos-sdk v0.47.17-iavl-v1-kava.1/go.mod h1:M0GabkGkRGMMex55t7RU0aB0kvhi7/56a5rc13IPO2w=
-github.com/kava-labs/ethermint v0.21.0-kava-v29.0 h1:mYguEXtLh58rncZ8BbEyyh0uOuVhSsluCjufxRoGZ3w=
+github.com/kava-labs/ethermint v0.21.0-kava-v29.0 h1:5wKNhpPOpNmoFlqo+w4axDAJaWNEIwqA3uNk08Rxwmc=
 github.com/kava-labs/ethermint v0.21.0-kava-v29.0/go.mod h1:Jc+zcvJv8xw5JgvPSXb+4CA5ORrFyr9doKvxwT54ne4=
-github.com/kava-labs/iavl v1.2.9-kava.1 h1:r8Q6dhBR5AhIKW79QqK2R733l8rN7TeUnEu+pm784bA=
+github.com/kava-labs/iavl v1.2.9-kava.1 h1:KET1w1aSpPNgeK6g8PmCXHeN3XblJIlDnlA5WIUM7Tk=
 github.com/kava-labs/iavl v1.2.9-kava.1/go.mod h1:WAKn39giYPVB7P6/sYwFBjii8UfuMrGcLS8Y1MSCRhc=
 github.com/kisielk/errcheck v1.1.0/go.mod h1:EZBBE59ingxPouuu3KfxchcWSUPOHkagtvWXihfKN4Q=
 github.com/kisielk/errcheck v1.2.0/go.mod h1:/BMXB+zMLi60iA8Vv6Ksmxu/1UDYcXs4uQLJ+jE2L00=
