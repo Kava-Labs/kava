@@ -47,6 +47,7 @@ jobs:
       extra-image-tag: master
     secrets: inherit
   rosetta:
+    if: ${{ false }} # Paused pending repair of the cross-repository dispatch credential.
     uses: ./.github/workflows/ci-rosetta.yml
     secrets: inherit
   post-pipeline-metrics:
