@@ -1,4 +1,4 @@
-FROM golang:1.22-alpine AS build-env
+FROM golang:1.27.4-alpine AS build-env
 
 # Set up dependencies
 # bash, jq, curl for debugging

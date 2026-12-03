@@ -1,8 +1,6 @@
 module github.com/kava-labs/kava/tests/interchain
 
-go 1.22.7
-
-toolchain go1.22.8
+go 1.27.4
 
 require (
 	cosmossdk.io/math v1.4.0

@@ -1,8 +1,6 @@
 module github.com/kava-labs/kava
 
-go 1.22.7
-
-toolchain go1.22.8
+go 1.27.4
 
 require (
 	cosmossdk.io/errors v1.0.1
