@@ -4,16 +4,13 @@ go 1.27.4
 
 require (
 	cosmossdk.io/math v1.4.0
+	github.com/cosmos/cosmos-sdk v0.47.15
 	github.com/cosmos/ibc-go/v7 v7.7.0
 	github.com/ethereum/go-ethereum v1.10.26
-	github.com/stretchr/testify v1.10.0
-	go.uber.org/zap v1.26.0
-)
-
-require (
-	github.com/cosmos/cosmos-sdk v0.47.15
 	github.com/kava-labs/kava v0.0.0-00010101000000-000000000000
 	github.com/strangelove-ventures/interchaintest/v7 v7.0.1-0.20240506191732-71a15c29f2b7
+	github.com/stretchr/testify v1.10.0
+	go.uber.org/zap v1.26.0
 )
 
 require (
@@ -152,7 +149,7 @@ require (
 	github.com/jmespath/go-jmespath v0.4.0 // indirect
 	github.com/jmhodges/levigo v1.0.0 // indirect
 	github.com/kballard/go-shellquote v0.0.0-20180428030007-95032a82bc51 // indirect
-	github.com/klauspost/compress v1.17.9 // indirect
+	github.com/klauspost/compress v1.18.7 // indirect
 	github.com/klauspost/cpuid/v2 v2.2.4 // indirect
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/kr/text v0.2.0 // indirect
