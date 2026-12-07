@@ -13,42 +13,10 @@ jobs:
     uses: ./.github/workflows/ci-default.yml
   build-binary:
     needs: [lint-checks, default-checks]
-    runs-on: ubuntu-22.04
-    strategy:
-      matrix:
-        db: [goleveldb, rocksdb]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: Build RocksDB
-        if: matrix.db == 'rocksdb'
-        run: bash .github/scripts/install-rocksdb.sh
-        env:
-          ROCKSDB_VERSION: v9.3.1
-      - name: Build and archive the binary
-        env:
-          COSMOS_BUILD_OPTIONS: ${{ matrix.db }}
-        run: |
-          make build
-          tar -czf kava.tar.gz -C out/linux kava
-      - uses: actions/upload-artifact@v4
-        with:
-          name: kava-${{ github.sha }}-linux-amd64-${{ matrix.db }}
-          path: kava.tar.gz
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
-      - uses: actions/download-artifact@v4
-        with:
-          name: kava-${{ github.sha }}-linux-amd64-${{ matrix.db }}
-          path: ${{ runner.temp }}/binary
-      - name: Check the downloaded binary
-        working-directory: ${{ runner.temp }}/binary
-        run: |
-          tar -xzf kava.tar.gz
-          ./kava version --long --output json | jq -e --arg sha "$GITHUB_SHA" '.commit == $sha'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/ci-binary-artifacts.yml
   docker:
     # only run if all checks pass
     needs: [lint-checks, default-checks]
