@@ -51,7 +51,7 @@ jobs:
           password: ${{ secrets.CI_DOCKERHUB_TOKEN }}
 
       - name: Go Build Cache for Docker
-        uses: actions/cache@v3
+        uses: actions/cache@v4
         with:
           path: go-build-cache
           key: ${{ runner.os }}-go-build-cache-${{ hashFiles('**/go.sum') }}
@@ -73,58 +73,9 @@ jobs:
           tags: kava/kava:${{ steps.commit-hash.outputs.short }}-goleveldb,kava/kava:${{ inputs.extra-image-tag }}-goleveldb
 
   docker-rocksdb:
-    # https://github.com/marketplace/actions/build-and-push-docker-images
-    runs-on: ubuntu-22.04
-    steps:
-      # ensure working with latest code
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      # generate a git commit hash to be used as image tag
-      - name: Generate short hash
-        id: commit-hash
-        run: echo "short=$( git rev-parse --short $GITHUB_SHA )" >> $GITHUB_OUTPUT
-
-      # qemu is used to emulate different platform architectures
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-        with:
-          # Default is tonistiigi/binfmt:latest
-          # Latest version causes segfault:
-          # https://github.com/docker/setup-qemu-action/issues/198
-          image: tonistiigi/binfmt:qemu-v7.0.0-28
-          platforms: linux/amd64,linux/arm64
-
-      # cross-platform build of the image
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      # authenticate for publish to docker hub
-      - name: Login to Docker Hub
-        uses: docker/login-action@v3
-        with:
-          username: ${{ inputs.dockerhub-username }}
-          password: ${{ secrets.CI_DOCKERHUB_TOKEN }}
-
-      - name: Go Build Cache for Docker
-        uses: actions/cache@v3
-        with:
-          path: go-build-cache
-          key: ${{ runner.os }}-go-build-cache-${{ hashFiles('**/go.sum') }}
-
-      - name: inject go-build-cache into docker
-        uses: reproducible-containers/buildkit-cache-dance@v2.1.2
-        with:
-          cache-source: go-build-cache
-
-      # publish to docker hub, tag with short git hash
-      - name: Build and push (rocksdb)
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          file: Dockerfile-rocksdb
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: kava/kava:${{ steps.commit-hash.outputs.short }}-rocksdb,kava/kava:${{ inputs.extra-image-tag }}-rocksdb
+    uses: ./.github/workflows/ci-docker-rocksdb.yml
+    with:
+      dockerhub-username: ${{ inputs.dockerhub-username }}
+      extra-image-tag: ${{ inputs.extra-image-tag }}
+    secrets:
+      CI_DOCKERHUB_TOKEN: ${{ secrets.CI_DOCKERHUB_TOKEN }}
