@@ -59,7 +59,7 @@ func (s queryServer) Auction(c context.Context, req *types.QueryAuctionRequest) 
 
 	auctionAny, err := codectypes.NewAnyWithValue(msg)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, err.Error())
+		return nil, status.Errorf(codes.Internal, "%s", err)
 	}
 
 	return &types.QueryAuctionResponse{

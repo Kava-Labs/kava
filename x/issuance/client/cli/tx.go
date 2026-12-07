@@ -191,7 +191,7 @@ func GetCmdPauseAsset() *cobra.Command {
 			} else if args[1] == "false" {
 				status = false
 			} else {
-				return fmt.Errorf(fmt.Sprintf("status must be true or false, got %s", args[1]))
+				return fmt.Errorf("status must be true or false, got %s", args[1])
 			}
 
 			msg := types.NewMsgSetPauseStatus(cliCtx.GetFromAddress().String(), args[0], status)

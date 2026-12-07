@@ -79,7 +79,7 @@ func validateSwapFee(i interface{}) error {
 	}
 
 	if swapFee.IsNil() || swapFee.IsNegative() || swapFee.GTE(MaxSwapFee) {
-		return fmt.Errorf(fmt.Sprintf("invalid swap fee: %s", swapFee))
+		return fmt.Errorf("invalid swap fee: %s", swapFee)
 	}
 
 	return nil

@@ -245,7 +245,7 @@ func GrpcFilterCDPs(ctx sdk.Context, k Keeper, req types.QueryCdpsRequest) (type
 	// methods without iterating over all CDPs.
 	page, limit, err := query.ParsePagination(req.Pagination)
 	if err != nil {
-		return nil, status.Errorf(codes.InvalidArgument, err.Error())
+		return nil, status.Errorf(codes.InvalidArgument, "%s", err)
 	}
 
 	// Owner address is optional, only parse if it's provided otherwise it will
@@ -273,7 +273,7 @@ func GrpcFilterCDPs(ctx sdk.Context, k Keeper, req types.QueryCdpsRequest) (type
 
 	cdps, err := FilterCDPs(ctx, k, legacyParams)
 	if err != nil {
-		return nil, status.Errorf(codes.InvalidArgument, err.Error())
+		return nil, status.Errorf(codes.InvalidArgument, "%s", err)
 	}
 
 	var cdpResponses types.CDPResponses
