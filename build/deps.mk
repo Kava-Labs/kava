@@ -105,27 +105,22 @@ $(BUF): $(BUF_VERSION_FILE)
 	@echo "installed buf $(shell $(BUF) --version)"
 
 ################################################################################
-###                             gocomos proto plugin                         ###
+###                             gocosmos proto plugin                        ###
 ################################################################################
-PROTOC_GEN_GOCOSMOS_VERSION_FILE := $(BUILD_CACHE_DIR)/protoc-gen-gocosmos-$(PROTOC_GEN_GOCOSMOS_VERSION)-$(PROTOC_GEN_GOCOSMOS_TOOLCHAIN).version
+PROTOC_GEN_GOCOSMOS_DIR := $(BUILD_CACHE_DIR)/protoc-gen-gocosmos-$(PROTOC_GEN_GOCOSMOS_VERSION)-$(PROTOC_GEN_GOCOSMOS_TOOLCHAIN)
 
-$(PROTOC_GEN_GOCOSMOS_VERSION_FILE):
-	@echo "installing protoc-gen-gocosmos..."
-	@mkdir -p $(DIRS)
-	@touch $(PROTOC_GEN_GOCOSMOS_VERSION_FILE)
-	@cd $(BUILD_CACHE_DIR); \
-	mkdir -p protoc-gen-gocosmos && cd protoc-gen-gocosmos; \
-	git clone -q https://github.com/cosmos/gogoproto.git; \
-	cd gogoproto; \
-	git checkout -q $(PROTOC_GEN_GOCOSMOS_VERSION); \
-	GOBIN=$(ROOT_DIR)/$(BIN_DIR) GOTOOLCHAIN=$(PROTOC_GEN_GOCOSMOS_TOOLCHAIN) $(GO_BIN) install ./protoc-gen-gocosmos
-	@rm -rf $(BUILD_CACHE_DIR)/protoc-gen-gocosmos
+$(PROTOC_GEN_GOCOSMOS_DIR)/protoc-gen-gocosmos:
+	@mkdir -p "$(@D)"
+	GOBIN="$(abspath $(@D))" GOTOOLCHAIN=$(PROTOC_GEN_GOCOSMOS_TOOLCHAIN) \
+		$(GO_BIN) install github.com/cosmos/gogoproto/protoc-gen-gocosmos@$(PROTOC_GEN_GOCOSMOS_VERSION)
 
 PROTOC_GEN_GOCOSMOS := $(BIN_DIR)/protoc-gen-gocosmos
 BUILD_DEPS += $(PROTOC_GEN_GOCOSMOS)
 
-$(PROTOC_GEN_GOCOSMOS): $(PROTOC_GEN_GOCOSMOS_VERSION_FILE)
-	@echo "installed protoc-gen-gocosmos $(PROTOC_GEN_GOCOSMOS_VERSION)"
+.PHONY: $(PROTOC_GEN_GOCOSMOS)
+$(PROTOC_GEN_GOCOSMOS): $(PROTOC_GEN_GOCOSMOS_DIR)/protoc-gen-gocosmos
+	@mkdir -p "$(@D)"
+	@ln -sf "$(abspath $<)" "$@"
 
 ################################################################################
 ###                        grpc gateway proto plugin                         ###
