@@ -21,7 +21,7 @@
   "license": "MIT",
   "devDependencies": {
     "@eslint/js": "^9.9.1",
-    "@nomicfoundation/hardhat-viem": "^2.0.3",
+    "@nomicfoundation/hardhat-viem": "^3.1.0",
     "@types/chai": "^4.3.0",
     "@types/chai-as-promised": "^7.1.2",
     "@types/eslint__js": "^8.42.3",
@@ -31,7 +31,7 @@
     "chai": "^4.3.0",
     "chai-as-promised": "^7.1.2",
     "eslint": "^9.9.1",
-    "hardhat": "^2.22.9",
+    "hardhat": "^3.24.0",
     "hardhat-ignore-warnings": "^0.2.11",
     "prettier": "3.3.3",
     "prettier-plugin-solidity": "^1.4.1",
