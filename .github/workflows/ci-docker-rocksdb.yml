@@ -1,0 +1,90 @@
+name: Build native RocksDB images
+
+on:
+  workflow_call:
+    inputs:
+      dockerhub-username:
+        type: string
+      extra-image-tag:
+        type: string
+    secrets:
+      CI_DOCKERHUB_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name == 'push'
+        with:
+          username: ${{ inputs.dockerhub-username }}
+          password: ${{ secrets.CI_DOCKERHUB_TOKEN }}
+      - name: Build for the native platform
+        id: image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: Dockerfile-rocksdb
+          platforms: linux/${{ matrix.arch }}
+          cache-from: type=gha,scope=rocksdb-${{ matrix.arch }}
+          cache-to: type=gha,scope=rocksdb-${{ matrix.arch }},mode=max
+          outputs: ${{ github.event_name == 'push' && 'type=image,name=kava/kava,push-by-digest=true,name-canonical=true,push=true' || 'type=docker,name=kava-rocksdb:ci' }}
+      - name: Verify RocksDB linkage and initialize a chain
+        env:
+          IMAGE: ${{ github.event_name == 'push' && format('kava/kava@{0}', steps.image.outputs.digest) || 'kava-rocksdb:ci' }}
+        run: |
+          docker run --rm "$IMAGE" sh -ec '
+            library=$(ldd /bin/kava | awk "/librocksdb[.]so/ {print \$3}")
+            test "$(basename "$(readlink -f "$library")")" = librocksdb.so.9.3.1
+            kava init smoke --chain-id kava_2222-10 --home /tmp/kava >/tmp/init.log 2>&1 || { cat /tmp/init.log; exit 1; }
+            kava validate-genesis --home /tmp/kava
+          '
+      - name: Record the tested digest
+        if: github.event_name == 'push'
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          mkdir -p digests
+          echo "$DIGEST" > "digests/${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: rocksdb-digest-${{ matrix.arch }}
+          path: digests/*
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ inputs.dockerhub-username }}
+          password: ${{ secrets.CI_DOCKERHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rocksdb-digest-*
+          path: digests
+          merge-multiple: true
+      - name: Publish the tested multi-architecture image
+        env:
+          EXTRA_TAG: ${{ inputs.extra-image-tag }}
+        run: |
+          docker buildx imagetools create \
+            --tag "kava/kava:$(git rev-parse --short HEAD)-rocksdb" \
+            --tag "kava/kava:${EXTRA_TAG}-rocksdb" \
+            "kava/kava@$(cat digests/amd64)" "kava/kava@$(cat digests/arm64)"

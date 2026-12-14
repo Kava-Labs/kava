@@ -306,8 +306,10 @@ test-ibc: docker-build
 	cd tests/e2e-ibc && KAVA_TAG=local bash run-tests.sh $(GO_BIN)
 .PHONY: test-ibc
 
+# Exercise legacy key-backup checksums with the dependencies selected by Kava.
 test:
-	@$(GO_BIN) test $$($(GO_BIN) list ./... | grep -v 'contrib' | grep -v 'tests/e2e')
+	@$(GO_BIN) test $$($(GO_BIN) list ./... | grep -v 'contrib' | grep -v 'tests/e2e') \
+		github.com/cometbft/cometbft/crypto/armor
 
 # Run cli integration tests
 # `-p 4` to use 4 cores, `-tags cli_test` to tell $(GO_BIN) not to ignore the cli package
