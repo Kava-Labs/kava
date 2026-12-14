@@ -101,7 +101,10 @@ func TestSplitIntIntoWeightedBuckets(t *testing.T) {
 				require.NotPanics(t, run)
 			}
 
-			require.Equal(t, tc.want, got)
+			require.Len(t, got, len(tc.want))
+			for index, want := range tc.want {
+				require.True(t, want.Equal(got[index]), "bucket %d: want %s, got %s", index, want, got[index])
+			}
 		})
 	}
 }
