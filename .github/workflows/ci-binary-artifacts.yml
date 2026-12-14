@@ -1,0 +1,82 @@
+name: Verify binary artifacts
+
+on:
+  workflow_call:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/ci-binary-artifacts.yml'
+      - '.github/workflows/ci-master.yml'
+      - '.github/scripts/install-rocksdb.sh'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-binary:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [goleveldb, rocksdb]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build RocksDB
+        if: matrix.db == 'rocksdb'
+        run: bash .github/scripts/install-rocksdb.sh
+        env:
+          ROCKSDB_VERSION: v9.3.1
+      - name: Build and archive the binary
+        env:
+          COSMOS_BUILD_OPTIONS: ${{ matrix.db }}
+        run: |
+          make build
+          tar -czf kava.tar.gz -C out/linux kava
+      - uses: actions/upload-artifact@v4
+        id: upload
+        with:
+          name: kava-${{ github.sha }}-linux-amd64-${{ matrix.db }}
+          path: kava.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+      - name: Download and verify the uploaded archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.upload.outputs.artifact-digest }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/binary"
+          cd "$RUNNER_TEMP/binary"
+          url="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip"
+          # The artifact may briefly return 404 after upload (actions/download-artifact#505).
+          for delay in 0 2 4 8 16; do
+            sleep "$delay"
+            status=$(curl --silent --show-error --location --output artifact.zip --write-out '%{http_code}' \
+              --header "Authorization: Bearer $GH_TOKEN" "$url")
+            if [[ $status == 200 ]]; then
+              break
+            fi
+            if [[ $status != 404 ]]; then
+              echo "Artifact $ARTIFACT_ID download returned HTTP $status" >&2
+              exit 1
+            fi
+          done
+          if [[ $status != 200 ]]; then
+            echo "Artifact $ARTIFACT_ID is still unavailable (HTTP $status)" >&2
+            exit 1
+          fi
+          printf '%s  artifact.zip\n' "$ARTIFACT_DIGEST" | sha256sum --check --strict
+          unzip -q artifact.zip kava.tar.gz
+      - name: Check the downloaded binary
+        working-directory: ${{ runner.temp }}/binary
+        run: |
+          tar -xzf kava.tar.gz
+          ./kava version --long --output json | jq -e --arg sha "$GITHUB_SHA" '.commit == $sha'
