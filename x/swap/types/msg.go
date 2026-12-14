@@ -145,7 +145,7 @@ func (msg MsgWithdraw) ValidateBasic() error {
 	}
 
 	if msg.Shares.IsZero() || msg.Shares.IsNegative() {
-		return errorsmod.Wrapf(ErrInvalidShares, msg.Shares.String())
+		return errorsmod.Wrap(ErrInvalidShares, msg.Shares.String())
 	}
 
 	if !msg.MinTokenA.IsValid() || msg.MinTokenA.IsZero() {

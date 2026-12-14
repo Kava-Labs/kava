@@ -12,12 +12,18 @@ jobs:
     uses: ./.github/workflows/ci-default.yml
   rocksdb:
     uses: ./.github/workflows/ci-rocksdb-build.yml
+  rocksdb-image:
+    uses: ./.github/workflows/ci-docker-rocksdb.yml
   post-pipeline-metrics:
     uses: ./.github/workflows/metric-pipeline.yml
-    if: always() # always run so we metric failures and successes
+    if: >-
+      always() && github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'
     with:
       aws-region: us-east-1
       metric-name: kava.releases.pr
       namespace: Kava/ContinuousIntegration
-    secrets: inherit
+    secrets:
+      CI_AWS_KEY_ID: ${{ secrets.CI_AWS_KEY_ID }}
+      CI_AWS_KEY_SECRET: ${{ secrets.CI_AWS_KEY_SECRET }}
     needs: [default]
