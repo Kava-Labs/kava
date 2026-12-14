@@ -1,4 +1,9 @@
+FROM golang:1.27.4-bookworm AS go-toolchain
 FROM kava/rocksdb:v9.3.1-go1.22 AS kava-builder
+
+# Reuse the release RocksDB libraries and compiler; select the chain's Go toolchain.
+COPY --from=go-toolchain /usr/local/go /opt/go
+ENV PATH=/opt/go/bin:${PATH}
 
 RUN apt-get update
 
