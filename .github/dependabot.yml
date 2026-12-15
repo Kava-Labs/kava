@@ -1,0 +1,13 @@
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories:
+      - /
+      - /tests/e2e-ibc
+    schedule:
+      interval: weekly
+    # Keep security updates without enabling routine version PRs.
+    open-pull-requests-limit: 0
+    ignore:
+      # Changes to EVM execution require a coordinated chain upgrade.
+      - dependency-name: github.com/ethereum/go-ethereum

@@ -15,6 +15,20 @@ jobs:
           cache-dependency-path: |
             go.sum
             tests/e2e/kvtool/go.sum
+      - name: Check the go-ethereum version used by Kava and IBC tests
+        shell: bash
+        env:
+          GOWORK: "off"
+        run: |
+          expected="github.com/ethereum/go-ethereum v1.10.26"
+          for module in . tests/e2e-ibc; do
+            # Load the full graph so a transitive upgrade cannot bypass the check.
+            actual=$(go -C "$module" list -mod=readonly -m all | awk '$1 == "github.com/ethereum/go-ethereum"')
+            if [ "$actual" != "$expected" ]; then
+              echo "::error file=$module/go.mod::Expected $expected without a replacement, got $actual. Coordinate changes with the chain upgrade."
+              exit 1
+            fi
+          done
       - name: build application
         run: make build
   test:
