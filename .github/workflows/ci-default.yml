@@ -72,7 +72,7 @@ jobs:
             go.sum
             tests/e2e/kvtool/go.sum
       - name: Install npm dependencies
-        run: npm install
+        run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: tests/e2e-evm
       - name: Run test suite against hardhat network
         run: npm run compile
