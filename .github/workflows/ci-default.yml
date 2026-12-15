@@ -112,6 +112,31 @@ jobs:
             go.sum
       - name: run ibc e2e tests
         run: make test-ibc
+  test-contracts:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .tool-versions
+          cache: npm
+          cache-dependency-path: contracts/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run compile
+      - run: npm run solhint
+      - run: npm run lint
+      - run: npm test
+      - name: Verify the ABI and bytecode embedded in Kava
+        run: |
+          npm run ethermint-json
+          git diff --exit-code -- ../x/evmutil/types/ethermint_json/ERC20KavaWrappedCosmosCoin.json
   validate-internal-testnet-genesis:
     runs-on: ubuntu-latest
     steps:
