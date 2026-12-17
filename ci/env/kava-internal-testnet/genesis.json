@@ -54,9 +54,7 @@
             "sequence": "0"
           },
           "name": "kavadist",
-          "permissions": [
-            "minter"
-          ]
+          "permissions": []
         },
         {
           "@type": "/cosmos.auth.v1beta1.BaseAccount",
@@ -473,6 +471,15 @@
           "address": "kava1cj7njkw2g9fqx4e768zc75dp9sks8u9znxrf0w",
           "coins": [
             {
+              "denom": "ukava",
+              "amount": "53535195624344"
+            }
+          ]
+        },
+        {
+          "address": "kava17d2wax0zhjrrecvaszuyxdf5wcu5a0p4qlx3t5",
+          "coins": [
+            {
               "denom": "hard",
               "amount": "100000000000000"
             },
@@ -482,7 +489,7 @@
             },
             {
               "denom": "ukava",
-              "amount": "100000000000000"
+              "amount": "46464804375656"
             }
           ]
         },
@@ -1116,10 +1123,6 @@
                     "key": "Active"
                   },
                   {
-                    "subspace": "kavadist",
-                    "key": "Active"
-                  },
-                  {
                     "subspace": "pricefeed",
                     "key": "Markets"
                   },
@@ -1268,9 +1271,9 @@
     },
     "community": {
       "params": {
-        "upgrade_time_disable_inflation": "2023-11-01T00:00:00Z",
-        "upgrade_time_set_staking_rewards_per_second": "744191",
-        "staking_rewards_per_second": "0"
+        "upgrade_time_disable_inflation": "0001-01-01T00:00:00Z",
+        "upgrade_time_set_staking_rewards_per_second": "0.000000000000000000",
+        "staking_rewards_per_second": "317097.919837645865043125"
       },
       "staking_rewards_state": {
         "last_accumulation_time": "0001-01-01T00:00:00Z",
@@ -3275,23 +3278,20 @@
     "liquid": {},
     "mint": {
       "minter": {
-        "inflation": "0.130000000000000000",
+        "inflation": "0.000000000000000000",
         "annual_provisions": "0.000000000000000000"
       },
       "params": {
         "mint_denom": "ukava",
         "inflation_rate_change": "0.130000000000000000",
-        "inflation_max": "0.750000000000000000",
-        "inflation_min": "0.750000000000000000",
+        "inflation_max": "0.000000000000000000",
+        "inflation_min": "0.000000000000000000",
         "goal_bonded": "0.670000000000000000",
-        "blocks_per_year": "6311520"
+        "blocks_per_year": "5256000"
       }
     },
     "params": null,
     "packetfowardmiddleware": {
-      "params": {
-        "fee_percentage": "0.000000000000000000"
-      },
       "in_flight_packets": {}
     },
     "precisebank": {
