@@ -306,6 +306,14 @@ test-ibc: docker-build
 	cd tests/e2e-ibc && KAVA_TAG=local bash run-tests.sh $(GO_BIN)
 .PHONY: test-ibc
 
+# Local mainnet checkpoint tools. Run from a trusted checkout with Docker.
+# UPGRADE_CACHE selects a cache outside the repo, UPGRADE_HEIGHT a retained
+# height, UPGRADE_REF a Git revision (default working tree). UPGRADE_OFFLINE=1
+# refuses to build missing images. No node or network is used during replay.
+.PHONY: test-upgrade upgrade-verify
+test-upgrade upgrade-verify:
+	GOWORK=off $(GO_BIN) run -mod=readonly ./tests/upgrade $@
+
 # Exercise legacy key-backup checksums with the dependencies selected by Kava.
 test:
 	@$(GO_BIN) test $$($(GO_BIN) list ./... | grep -v 'contrib' | grep -v 'tests/e2e') \
