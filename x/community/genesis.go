@@ -1,4 +1,3 @@
-// the community module has no genesis state but must init its module account on init
 package community
 
 import (
@@ -17,7 +16,7 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, ak types.AccountKeeper, gs ty
 		panic(fmt.Sprintf("%s module account has not been set", types.ModuleAccountName))
 	}
 
-	k.SetParams(ctx, gs.Params)
+	k.SetParams(ctx, gs.Params.WithoutInflationSwitch())
 	k.SetStakingRewardsState(ctx, gs.StakingRewardsState)
 }
 

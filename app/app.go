@@ -714,7 +714,6 @@ func NewApp(
 		app.distrKeeper,
 		&hardKeeper,
 		&app.mintKeeper,
-		&app.kavadistKeeper,
 		app.stakingKeeper,
 		govAuthAddr,
 	)
@@ -863,8 +862,7 @@ func NewApp(
 		// Committee begin blocker changes module params by enacting proposals.
 		// Run before to ensure params are updated together before state changes.
 		committeetypes.ModuleName,
-		// Community begin blocker should run before x/mint and x/kavadist since
-		// the disable inflation upgrade will update those modules' params.
+		// Pay staking rewards into the fee collector before distribution.
 		communitytypes.ModuleName,
 		minttypes.ModuleName,
 		distrtypes.ModuleName,

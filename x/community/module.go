@@ -22,7 +22,7 @@ import (
 )
 
 // ConsensusVersion defines the current module consensus version.
-const ConsensusVersion = 2
+const ConsensusVersion = 3
 
 var (
 	_ module.AppModule      = AppModule{}
@@ -119,6 +119,10 @@ func (am AppModule) RegisterServices(cfg module.Configurator) {
 	m := keeper.NewMigrator(am.keeper)
 	if err := cfg.RegisterMigration(types.ModuleName, 1, m.Migrate1to2); err != nil {
 		panic(fmt.Sprintf("failed to migrate x/community from version 1 to 2: %v", err))
+	}
+	const versionBeforeSwitchRemoval = 2
+	if err := cfg.RegisterMigration(types.ModuleName, versionBeforeSwitchRemoval, m.Migrate2to3); err != nil {
+		panic(fmt.Sprintf("failed to register x/community migration from version 2 to 3: %v", err))
 	}
 }
 

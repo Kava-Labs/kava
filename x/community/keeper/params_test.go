@@ -43,7 +43,8 @@ func (suite *StoreTestSuite) TestGetSetParams() {
 	})
 
 	suite.Run("set params cannot store invalid params", func() {
-		invalid := types.Params{UpgradeTimeDisableInflation: time.Date(-1, 1, 1, 0, 0, 0, 0, time.UTC)}
+		invalid := types.DefaultParams()
+		invalid.UpgradeTimeDisableInflation = time.Unix(1800000000, 0)
 		suite.Panics(func() {
 			suite.Keeper.SetParams(suite.Ctx, invalid)
 		})
@@ -60,11 +61,8 @@ func (suite *StoreTestSuite) TestGetSetParams() {
 	suite.Run("set overwrite previous value", func() {
 		suite.Keeper.SetParams(suite.Ctx, types.DefaultParams())
 
-		params := types.NewParams(
-			time.Date(1998, 1, 1, 0, 0, 0, 0, time.UTC),
-			sdkmath.LegacyNewDec(1000),
-			sdkmath.LegacyNewDec(1000),
-		)
+		params := types.DefaultParams()
+		params.StakingRewardsPerSecond = sdkmath.LegacyNewDec(1000)
 		suite.Keeper.SetParams(suite.Ctx, params)
 
 		storedParams, found := suite.Keeper.GetParams(suite.Ctx)

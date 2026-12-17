@@ -13112,22 +13112,18 @@ paths:
                     type: string
                     format: date-time
                     description: >-
-                      upgrade_time_disable_inflation is the time at which to
-                      disable mint and kavadist module inflation.
-
-                      If set to 0, inflation will be disabled from block 1.
+                      The one-time inflation switch is retired. Leave this
+                      timestamp at its zero value.
                   staking_rewards_per_second:
                     type: string
-                    title: >-
-                      staking_rewards_per_second is the amount paid out to
-                      delegators each block from the community account
+                    description: >-
+                      Staking rewards paid from the community account per
+                      second, in base units.
                   upgrade_time_set_staking_rewards_per_second:
                     type: string
-                    title: >-
-                      upgrade_time_set_staking_rewards_per_second is the initial
-                      staking_rewards_per_second to set
-
-                      and use when the disable inflation time is reached
+                    description: >-
+                      The former switch's initial reward rate is retired. Leave
+                      this value at zero.
                 description: Params defines the parameters of the community module.
             description: >-
               QueryParamsResponse defines the response type for querying
@@ -52379,22 +52375,18 @@ definitions:
         type: string
         format: date-time
         description: >-
-          upgrade_time_disable_inflation is the time at which to disable mint
-          and kavadist module inflation.
-
-          If set to 0, inflation will be disabled from block 1.
+          The one-time inflation switch is retired. Leave this timestamp at its
+          zero value.
       staking_rewards_per_second:
         type: string
-        title: >-
-          staking_rewards_per_second is the amount paid out to delegators each
-          block from the community account
+        description: >-
+          Staking rewards paid from the community account per second, in base
+          units.
       upgrade_time_set_staking_rewards_per_second:
         type: string
-        title: >-
-          upgrade_time_set_staking_rewards_per_second is the initial
-          staking_rewards_per_second to set
-
-          and use when the disable inflation time is reached
+        description: >-
+          The former switch's initial reward rate is retired. Leave this value
+          at zero.
     description: Params defines the parameters of the community module.
   kava.community.v1beta1.QueryAnnualizedRewardsResponse:
     type: object
@@ -52438,22 +52430,18 @@ definitions:
             type: string
             format: date-time
             description: >-
-              upgrade_time_disable_inflation is the time at which to disable
-              mint and kavadist module inflation.
-
-              If set to 0, inflation will be disabled from block 1.
+              The one-time inflation switch is retired. Leave this timestamp at
+              its zero value.
           staking_rewards_per_second:
             type: string
-            title: >-
-              staking_rewards_per_second is the amount paid out to delegators
-              each block from the community account
+            description: >-
+              Staking rewards paid from the community account per second, in
+              base units.
           upgrade_time_set_staking_rewards_per_second:
             type: string
-            title: >-
-              upgrade_time_set_staking_rewards_per_second is the initial
-              staking_rewards_per_second to set
-
-              and use when the disable inflation time is reached
+            description: >-
+              The former switch's initial reward rate is retired. Leave this
+              value at zero.
         description: Params defines the parameters of the community module.
     description: >-
       QueryParamsResponse defines the response type for querying x/community

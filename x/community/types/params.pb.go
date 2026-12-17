@@ -31,13 +31,11 @@ const _ = proto.GoGoProtoPackageIsVersion3 // please upgrade the proto package
 
 // Params defines the parameters of the community module.
 type Params struct {
-	// upgrade_time_disable_inflation is the time at which to disable mint and kavadist module inflation.
-	// If set to 0, inflation will be disabled from block 1.
+	// The one-time inflation switch is retired. Leave this timestamp at its zero value.
 	UpgradeTimeDisableInflation time.Time `protobuf:"bytes,1,opt,name=upgrade_time_disable_inflation,json=upgradeTimeDisableInflation,proto3,stdtime" json:"upgrade_time_disable_inflation"`
-	// staking_rewards_per_second is the amount paid out to delegators each block from the community account
+	// Staking rewards paid from the community account per second, in base units.
 	StakingRewardsPerSecond cosmossdk_io_math.LegacyDec `protobuf:"bytes,2,opt,name=staking_rewards_per_second,json=stakingRewardsPerSecond,proto3,customtype=cosmossdk.io/math.LegacyDec" json:"staking_rewards_per_second"`
-	// upgrade_time_set_staking_rewards_per_second is the initial staking_rewards_per_second to set
-	// and use when the disable inflation time is reached
+	// The former switch's initial reward rate is retired. Leave this value at zero.
 	UpgradeTimeSetStakingRewardsPerSecond cosmossdk_io_math.LegacyDec `protobuf:"bytes,3,opt,name=upgrade_time_set_staking_rewards_per_second,json=upgradeTimeSetStakingRewardsPerSecond,proto3,customtype=cosmossdk.io/math.LegacyDec" json:"upgrade_time_set_staking_rewards_per_second"`
 }
 

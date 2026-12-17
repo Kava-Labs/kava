@@ -103,7 +103,7 @@ func TestV029Upgrade(t *testing.T) {
 
 			ctx := app.NewContext(true, header(h))
 			require.Equal(t, wantCalls, *calls)
-			require.Equal(t, uint64(2), app.upgradeKeeper.GetModuleVersionMap(ctx)[community.ModuleName])
+			require.Equal(t, uint64(3), app.upgradeKeeper.GetModuleVersionMap(ctx)[community.ModuleName])
 			params, found := app.communityKeeper.GetParams(ctx)
 			require.True(t, found)
 			require.Equal(t, community.DefaultParams(), params)

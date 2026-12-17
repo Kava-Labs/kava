@@ -11,22 +11,20 @@ option go_package = "github.com/kava-labs/kava/x/community/types";
 message Params {
   option (gogoproto.equal) = true;
 
-  // upgrade_time_disable_inflation is the time at which to disable mint and kavadist module inflation.
-  // If set to 0, inflation will be disabled from block 1.
+  // The one-time inflation switch is retired. Leave this timestamp at its zero value.
   google.protobuf.Timestamp upgrade_time_disable_inflation = 1 [
     (gogoproto.stdtime) = true,
     (gogoproto.nullable) = false
   ];
 
-  // staking_rewards_per_second is the amount paid out to delegators each block from the community account
+  // Staking rewards paid from the community account per second, in base units.
   string staking_rewards_per_second = 2 [
     (cosmos_proto.scalar) = "cosmos.Dec",
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
     (gogoproto.nullable) = false
   ];
 
-  // upgrade_time_set_staking_rewards_per_second is the initial staking_rewards_per_second to set
-  // and use when the disable inflation time is reached
+  // The former switch's initial reward rate is retired. Leave this value at zero.
   string upgrade_time_set_staking_rewards_per_second = 3 [
     (cosmos_proto.scalar) = "cosmos.Dec",
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",

@@ -4,9 +4,7 @@ import (
 	sdkmath "cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
-	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	minttypes "github.com/cosmos/cosmos-sdk/x/mint/types"
-	kavadisttypes "github.com/kava-labs/kava/x/kavadist/types"
 )
 
 // AccountKeeper defines the contract required for account APIs.
@@ -42,24 +40,12 @@ type HardKeeper interface {
 // DistributionKeeper defines the contract needed to be fulfilled for distribution dependencies.
 type DistributionKeeper interface {
 	DistributeFromFeePool(ctx sdk.Context, amount sdk.Coins, receiveAddr sdk.AccAddress) error
-	FundCommunityPool(ctx sdk.Context, amount sdk.Coins, sender sdk.AccAddress) error
 	GetFeePoolCommunityCoins(ctx sdk.Context) sdk.DecCoins
-	GetFeePool(ctx sdk.Context) distrtypes.FeePool
-	SetFeePool(ctx sdk.Context, feePool distrtypes.FeePool)
-	GetParams(ctx sdk.Context) distrtypes.Params
-	SetParams(ctx sdk.Context, params distrtypes.Params) error
 	GetCommunityTax(ctx sdk.Context) sdk.Dec
 }
 
 type MintKeeper interface {
-	GetParams(ctx sdk.Context) (params minttypes.Params)
-	SetParams(ctx sdk.Context, params minttypes.Params) error
 	GetMinter(ctx sdk.Context) (minter minttypes.Minter)
-}
-
-type KavadistKeeper interface {
-	GetParams(ctx sdk.Context) (params kavadisttypes.Params)
-	SetParams(ctx sdk.Context, params kavadisttypes.Params)
 }
 
 // StakingKeeper expected interface for the staking keeper

@@ -1,52 +1,53 @@
 package types
 
 import (
-	fmt "fmt"
+	"fmt"
 	"time"
 
 	sdkmath "cosmossdk.io/math"
 )
 
-var (
-	DefaultUpgradeTimeDisableInflation = time.Time{}
-	// DefaultStakingRewardsPerSecond is zero and should be set by genesis or upgrade
-	DefaultStakingRewardsPerSecond = sdkmath.LegacyNewDec(0)
-	// DefaultStakingRewardsPerSecond is zero and should be set by genesis or upgrade
-	DefaultUpgradeTimeSetStakingRewardsPerSecond = sdkmath.LegacyNewDec(0)
-)
+// DefaultStakingRewardsPerSecond is zero until configured.
+var DefaultStakingRewardsPerSecond = sdkmath.LegacyZeroDec()
 
-// NewParams returns a new params object
+// NewParams builds parameters using the legacy wire format. Only
+// stakingRewardsPerSecond can be nonzero in current governance updates.
 func NewParams(
 	upgradeTime time.Time,
 	stakingRewardsPerSecond sdkmath.LegacyDec,
-	upgradeTimeSetstakingRewardsPerSecond sdkmath.LegacyDec,
+	upgradeTimeSetStakingRewardsPerSecond sdkmath.LegacyDec,
 ) Params {
 	return Params{
 		UpgradeTimeDisableInflation:           upgradeTime,
 		StakingRewardsPerSecond:               stakingRewardsPerSecond,
-		UpgradeTimeSetStakingRewardsPerSecond: upgradeTimeSetstakingRewardsPerSecond,
+		UpgradeTimeSetStakingRewardsPerSecond: upgradeTimeSetStakingRewardsPerSecond,
 	}
 }
 
 // DefaultParams returns default params
 func DefaultParams() Params {
-	return NewParams(
-		DefaultUpgradeTimeDisableInflation,
-		DefaultStakingRewardsPerSecond,
-		DefaultUpgradeTimeSetStakingRewardsPerSecond,
-	)
+	return NewParams(time.Time{}, DefaultStakingRewardsPerSecond, sdkmath.LegacyZeroDec())
 }
 
-// Validate checks the params are valid
-func (p Params) Validate() error {
-	// p.UpgradeTimeDisableInflation.IsZero() is a valid state. It's taken to mean inflation will be disabled on the block 1.
+// WithoutInflationSwitch normalizes legacy parameters on import and migration.
+// Keep both fields in the wire format for existing clients.
+func (p Params) WithoutInflationSwitch() Params {
+	p.UpgradeTimeDisableInflation = time.Time{}
+	p.UpgradeTimeSetStakingRewardsPerSecond = sdkmath.LegacyZeroDec()
+	return p
+}
 
+// Validate checks the current parameters, including governance updates.
+func (p Params) Validate() error {
 	if err := validateDecNotNilNonNegative(p.StakingRewardsPerSecond, "StakingRewardsPerSecond"); err != nil {
 		return err
 	}
 
-	if err := validateDecNotNilNonNegative(p.UpgradeTimeSetStakingRewardsPerSecond, "UpgradeTimeSetStakingRewardsPerSecond"); err != nil {
-		return err
+	if !p.UpgradeTimeDisableInflation.IsZero() {
+		return fmt.Errorf("the inflation switch is retired, upgrade_time_disable_inflation must be zero")
+	}
+	if !p.UpgradeTimeSetStakingRewardsPerSecond.IsNil() && !p.UpgradeTimeSetStakingRewardsPerSecond.IsZero() {
+		return fmt.Errorf("the inflation switch is retired, upgrade_time_set_staking_rewards_per_second must be zero")
 	}
 
 	return nil

@@ -130,7 +130,6 @@ func (suite *KeeperTestSuite) TestGetAuthority_Any() {
 					suite.App.GetDistrKeeper(),
 					suite.App.GetHardKeeper(),
 					suite.App.GetMintKeeper(),
-					suite.App.GetKavadistKeeper(),
 					suite.App.GetStakingKeeper(),
 					tc.authority,
 				)
@@ -178,7 +177,6 @@ func (suite *KeeperTestSuite) TestNewKeeper_InvalidAuthority() {
 						suite.App.GetDistrKeeper(),
 						suite.App.GetHardKeeper(),
 						suite.App.GetMintKeeper(),
-						suite.App.GetKavadistKeeper(),
 						suite.App.GetStakingKeeper(),
 						tc.authority,
 					)

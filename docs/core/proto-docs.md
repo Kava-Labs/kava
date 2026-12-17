@@ -2931,9 +2931,9 @@ Params defines the parameters of the community module.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| `upgrade_time_disable_inflation` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  | upgrade_time_disable_inflation is the time at which to disable mint and kavadist module inflation. If set to 0, inflation will be disabled from block 1. |
-| `staking_rewards_per_second` | [string](#string) |  | staking_rewards_per_second is the amount paid out to delegators each block from the community account |
-| `upgrade_time_set_staking_rewards_per_second` | [string](#string) |  | upgrade_time_set_staking_rewards_per_second is the initial staking_rewards_per_second to set and use when the disable inflation time is reached |
+| `upgrade_time_disable_inflation` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  | The one-time inflation switch is retired. Leave this timestamp at its zero value. |
+| `staking_rewards_per_second` | [string](#string) |  | Staking rewards paid from the community account per second, in base units. |
+| `upgrade_time_set_staking_rewards_per_second` | [string](#string) |  | The former switch's initial reward rate is retired. Leave this value at zero. |
 
 
 

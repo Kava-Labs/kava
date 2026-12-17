@@ -34,7 +34,7 @@ func (suite *genesisTestSuite) TestInitGenesis() {
 		types.NewParams(
 			time.Date(1998, 1, 1, 0, 0, 0, 0, time.UTC),
 			sdkmath.LegacyNewDec(1000),
-			sdkmath.LegacyNewDec(1000),
+			sdkmath.LegacyNewDec(2000),
 		),
 		types.NewStakingRewardsState(
 			time.Date(1997, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -42,6 +42,9 @@ func (suite *genesisTestSuite) TestInitGenesis() {
 		),
 	)
 
+	// Historical genesis exports can contain the old switch. Only the live
+	// staking rate should be carried into the new chain.
+	suite.Require().NoError(genesisState.Validate())
 	suite.NotPanics(func() {
 		community.InitGenesis(suite.Ctx, suite.Keeper, accountKeeper, genesisState)
 	})
@@ -55,18 +58,17 @@ func (suite *genesisTestSuite) TestInitGenesis() {
 	keeper := suite.App.GetCommunityKeeper()
 	storedParams, found := keeper.GetParams(suite.Ctx)
 	suite.True(found)
-	suite.Equal(genesisState.Params, storedParams)
+	suite.Equal(genesisState.Params.StakingRewardsPerSecond, storedParams.StakingRewardsPerSecond)
+	suite.True(storedParams.UpgradeTimeDisableInflation.IsZero())
+	suite.True(storedParams.UpgradeTimeSetStakingRewardsPerSecond.IsZero())
 
 	stakingRewardsState := keeper.GetStakingRewardsState(suite.Ctx)
 	suite.Equal(genesisState.StakingRewardsState, stakingRewardsState)
 }
 
 func (suite *genesisTestSuite) TestExportGenesis() {
-	params := types.NewParams(
-		time.Date(1998, 1, 1, 0, 0, 0, 0, time.UTC),
-		sdkmath.LegacyNewDec(1000),
-		sdkmath.LegacyNewDec(1000),
-	)
+	params := types.DefaultParams()
+	params.StakingRewardsPerSecond = sdkmath.LegacyNewDec(1000)
 	suite.Keeper.SetParams(suite.Ctx, params)
 
 	stakingRewardsState := types.NewStakingRewardsState(
@@ -83,11 +85,7 @@ func (suite *genesisTestSuite) TestExportGenesis() {
 
 func (suite *genesisTestSuite) TestInitExportIsLossless() {
 	genesisState := types.NewGenesisState(
-		types.NewParams(
-			time.Date(1998, 1, 1, 0, 0, 0, 0, time.UTC),
-			sdkmath.LegacyNewDec(1000),
-			sdkmath.LegacyNewDec(1000),
-		),
+		types.NewParams(time.Time{}, sdkmath.LegacyNewDec(1000), sdkmath.LegacyZeroDec()),
 		types.NewStakingRewardsState(
 			time.Date(1997, 1, 1, 0, 0, 0, 0, time.UTC),
 			sdkmath.LegacyMustNewDecFromStr("0.100000000000000000"),

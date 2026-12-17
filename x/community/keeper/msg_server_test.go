@@ -2,6 +2,7 @@ package keeper_test
 
 import (
 	"testing"
+	"time"
 
 	sdkmath "cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -115,6 +116,12 @@ func (suite *msgServerTestSuite) TestMsgFundCommunityPool() {
 
 func (suite *msgServerTestSuite) TestMsgUpdateParams() {
 	govAddr := authtypes.NewModuleAddress(govtypes.ModuleName)
+	live := types.DefaultParams()
+	live.StakingRewardsPerSecond = sdkmath.LegacyNewDec(750)
+	scheduled := live
+	scheduled.UpgradeTimeDisableInflation = time.Unix(1800000000, 0)
+	override := live
+	override.UpgradeTimeSetStakingRewardsPerSecond = sdkmath.LegacyNewDec(900)
 
 	testCases := []struct {
 		name          string
@@ -125,9 +132,19 @@ func (suite *msgServerTestSuite) TestMsgUpdateParams() {
 			name: "valid",
 			msg: types.MsgUpdateParams{
 				Authority: govAddr.String(),
-				Params:    types.DefaultParams(),
+				Params:    live,
 			},
 			expectedError: nil,
+		},
+		{
+			name:          "retired switch time",
+			msg:           types.NewMsgUpdateParams(govAddr, scheduled),
+			expectedError: types.ErrInvalidParams,
+		},
+		{
+			name:          "retired switch payout override",
+			msg:           types.NewMsgUpdateParams(govAddr, override),
+			expectedError: types.ErrInvalidParams,
 		},
 		{
 			name: "invalid - bad authority",
@@ -159,11 +176,17 @@ func (suite *msgServerTestSuite) TestMsgUpdateParams() {
 		suite.Run(tc.name, func() {
 			suite.SetupTest()
 
+			before, found := suite.Keeper.GetParams(suite.Ctx)
+			suite.Require().True(found)
 			_, err := suite.msgServer.UpdateParams(sdk.WrapSDKContext(suite.Ctx), &tc.msg)
+			after, found := suite.Keeper.GetParams(suite.Ctx)
+			suite.Require().True(found)
 			if tc.expectedError == nil {
 				suite.NoError(err)
+				suite.Equal(tc.msg.Params, after)
 			} else {
 				suite.ErrorIs(err, tc.expectedError)
+				suite.Equal(before, after)
 			}
 		})
 	}
