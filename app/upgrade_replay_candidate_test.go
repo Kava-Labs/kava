@@ -1,0 +1,110 @@
+//go:build upgrade_replay && rocksdb
+
+package app
+
+import (
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"runtime"
+	"slices"
+	"testing"
+
+	cmtjson "github.com/cometbft/cometbft/libs/json"
+	"github.com/cometbft/cometbft/state"
+	cmt "github.com/cometbft/cometbft/types"
+	"github.com/cosmos/cosmos-sdk/types/module"
+	"github.com/cosmos/cosmos-sdk/version"
+	upgradetypes "github.com/cosmos/cosmos-sdk/x/upgrade/types"
+	"github.com/stretchr/testify/require"
+)
+
+// TestUpgradeReplayCandidate runs U and U+1, then U+2 in a fresh process.
+func TestUpgradeReplayCandidate(t *testing.T) {
+	home, phase := os.Getenv("WD_HOME"), os.Getenv("WD_PHASE")
+	require.Contains(t, []string{"resume", "restart"}, phase)
+	fmt.Printf("phase=%s revision=%s go=%s\n", phase, version.Commit, runtime.Version())
+	r := readReplay(t)
+	var calls *int
+	app := openReplayApp(t, home, func(app *App) {
+		calls = registerRehearsalUpgrade(app, replayPlanName)
+	})
+
+	first, last, wantCalls := 2, 3, 1
+	if phase == "restart" {
+		first, last, wantCalls = 4, 4, 0
+	}
+	previous := replayInfo(t, app)
+	require.Equal(t, r.Height+int64(first)-1, previous.LastBlockHeight)
+	data, err := fs.ReadFile(os.DirFS(home), replayState)
+	require.NoError(t, err)
+	var s state.State
+	require.NoError(t, cmtjson.Unmarshal(data, &s))
+	require.Equal(t, r.Chain, s.ChainID)
+	require.Equal(t, previous.LastBlockHeight, s.LastBlockHeight)
+	require.Equal(t, previous.LastBlockAppHash, s.AppHash)
+
+	plan := upgradetypes.Plan{Name: replayPlanName, Height: r.Height + 2}
+	ctx := app.NewContext(true, *r.blocks[first-1].Block.Header.ToProto())
+	stored := app.upgradeKeeper.GetModuleVersionMap(ctx)
+	wantVersions := replayVersions(t, stored, app.mm.GetVersionMap())
+	pending, found := app.upgradeKeeper.GetUpgradePlan(ctx)
+	if phase == "resume" {
+		require.True(t, found)
+		require.Equal(t, plan, pending)
+		require.Zero(t, app.upgradeKeeper.GetDoneHeight(ctx, plan.Name))
+		saved, err := app.upgradeKeeper.ReadUpgradeInfoFromDisk()
+		require.NoError(t, err)
+		require.Equal(t, plan, saved)
+	} else {
+		require.False(t, found)
+		require.Equal(t, plan.Height, app.upgradeKeeper.GetDoneHeight(ctx, plan.Name))
+		require.Equal(t, wantVersions, stored)
+	}
+
+	for i := first; i <= last; i++ {
+		block := r.nextBlock(t, i, s)
+		req := replayRequest(block, s.LastValidators)
+		app.BeginBlock(req)
+		require.Equal(t, wantCalls, *calls)
+		s.LastResultsHash = cmt.NewResults(nil).Hash()
+		commitReplayBlock(t, app, home, block, &s)
+		ctx = app.NewContext(true, req.Header)
+		require.Equal(t, plan.Height, app.upgradeKeeper.GetDoneHeight(ctx, plan.Name))
+		_, found = app.upgradeKeeper.GetUpgradePlan(ctx)
+		require.False(t, found)
+		require.Equal(t, wantVersions, app.upgradeKeeper.GetModuleVersionMap(ctx))
+	}
+	fmt.Printf("%s handler calls %d\n", phase, *calls)
+}
+
+// Reject accidental changes to the active module set before running migrations.
+// The SDK updates version entries in place, preserving the retired bridge entry.
+func replayVersions(t *testing.T, stored, active module.VersionMap) module.VersionMap {
+	t.Helper()
+	const bridge = "bridge"
+	require.NotContains(t, active, bridge)
+	want := maps.Clone(active)
+	if v, ok := stored[bridge]; ok {
+		require.Equal(t, uint64(1), v)
+		want[bridge] = v
+		fmt.Printf("historical module %s:%d\n", bridge, v)
+	}
+	for _, name := range slices.Sorted(maps.Keys(stored)) {
+		require.Contains(t, want, name, "unexpected stored module %s", name)
+	}
+	var migrations uint64
+	for _, name := range slices.Sorted(maps.Keys(active)) {
+		from, ok := stored[name]
+		require.True(t, ok, "missing stored version for %s", name)
+		to := active[name]
+		require.LessOrEqual(t, from, to, "downgrade of %s", name)
+		if from < to {
+			fmt.Printf("module migration %s %d -> %d\n", name, from, to)
+			migrations += to - from
+		}
+	}
+	fmt.Printf("module versions %v\nmodule migrations %d\n", active, migrations)
+	return want
+}

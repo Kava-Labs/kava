@@ -28,8 +28,15 @@ VERSION := $(GIT_COMMIT_SHORT)
 VERSION_NUMBER := $(VERSION)
 endif
 
+# Standalone upgrade commands must work offline with an empty host module
+# cache. The normal build and proto includes run go list while Make parses
+# them. Keep those lookups for the default target and mixed invocations.
+UPGRADE_TARGETS := test-upgrade upgrade-verify
+NON_UPGRADE_GOALS := $(filter-out $(UPGRADE_TARGETS),$(if $(MAKECMDGOALS),$(MAKECMDGOALS),default))
+ifdef NON_UPGRADE_GOALS
 TENDERMINT_VERSION := $(shell $(GO_BIN) list -m github.com/cometbft/cometbft | sed 's:.* ::')
 COSMOS_SDK_VERSION := $(shell $(GO_BIN) list -m github.com/cosmos/cosmos-sdk | sed 's:.* ::')
+endif
 
 .PHONY: print-git-info
 print-git-info:
@@ -96,12 +103,14 @@ clean:
 ################################################################################
 ###                             Dev Setup                                    ###
 ################################################################################
+ifdef NON_UPGRADE_GOALS
 include $(BUILD_DIR)/deps.mk
 
 include $(BUILD_DIR)/proto.mk
 include $(BUILD_DIR)/proto-deps.mk
 
 include $(BUILD_DIR)/lint.mk
+endif
 
 #export GO111MODULE = on
 # process build tags
@@ -305,6 +314,14 @@ test-e2e: docker-build
 test-ibc: docker-build
 	cd tests/e2e-ibc && KAVA_TAG=local bash run-tests.sh $(GO_BIN)
 .PHONY: test-ibc
+
+# Local mainnet checkpoint tools. Run from a trusted checkout with Docker.
+# UPGRADE_CACHE selects a cache outside the repo, UPGRADE_HEIGHT a retained
+# height, UPGRADE_REF a Git revision (default working tree). UPGRADE_OFFLINE=1
+# refuses to build missing images. No node or network is used during replay.
+.PHONY: $(UPGRADE_TARGETS)
+$(UPGRADE_TARGETS):
+	GOWORK=off $(GO_BIN) run -mod=readonly ./tests/upgrade $@
 
 # Exercise legacy key-backup checksums with the dependencies selected by Kava.
 test:
