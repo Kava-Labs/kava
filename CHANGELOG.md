@@ -36,6 +36,11 @@ Ref: https://keepachangelog.com/en/1.0.0/
 
 ## [Unreleased]
 
+### State Machine Breaking Changes
+
+- (kavadist) Retire inflation and infrastructure payouts, revoke mint permission and remove the obsolete schedules and committee grants. The balance query and community pool multi-spend proposals remain available.
+- (community) Remove the one-time inflation switch and fund consolidation. Preserve the current staking reward rate, payout timing and fractional remainder.
+
 ## [v0.28.0]
 
 ### Improvements

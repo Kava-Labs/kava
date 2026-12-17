@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	community "github.com/kava-labs/kava/x/community/types"
+	kavadist "github.com/kava-labs/kava/x/kavadist/types"
 )
 
 // registerRehearsalUpgrade binds a plan only in the test executable. The
@@ -30,8 +31,8 @@ func registerRehearsalUpgrade(app *App, name string) *int {
 	return &calls
 }
 
-// A current checkpoint may have no outstanding migrations. Recreate the
-// Community v1 store in a disposable chain to exercise a real transition.
+// Recreate the Community v1 store to exercise consecutive migrations and
+// verify that a later failure leaves the original state available for retry.
 func TestV029Upgrade(t *testing.T) {
 	const height int64 = 3
 	home := t.TempDir()
@@ -62,6 +63,7 @@ func TestV029Upgrade(t *testing.T) {
 		ctx.KVStore(app.keys[community.StoreKey]).Delete(community.ParamsKey)
 		versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
 		versions[community.ModuleName] = 1
+		versions[kavadist.ModuleName] = 1
 		app.upgradeKeeper.SetModuleVersionMap(ctx, versions)
 		require.NoError(t, app.upgradeKeeper.ScheduleUpgrade(ctx, plan))
 		app.EndBlock(abci.RequestEndBlock{Height: height - 1})
@@ -75,6 +77,25 @@ func TestV029Upgrade(t *testing.T) {
 		defer func() {
 			require.Contains(t, fmt.Sprint(recover()), "no migrations found for module community")
 			require.Equal(t, 1, *calls)
+			require.Equal(t, height-1, app.LastBlockHeight())
+		}()
+		app.BeginBlock(abci.RequestBeginBlock{Header: header(height)})
+	})
+
+	// Simulate a missing account only in the uncommitted block. KavaDist
+	// must fail after Community wrote its params. Reopen U-1 below.
+	withApp(func(app *App) {
+		app.upgradeKeeper.SetUpgradeHandler(plan.Name, func(
+			ctx sdk.Context, _ upgrade.Plan, from module.VersionMap,
+		) (module.VersionMap, error) {
+			acc := app.accountKeeper.GetModuleAccount(ctx, kavadist.KavaDistMacc)
+			app.accountKeeper.RemoveAccount(ctx, acc)
+			versions, err := app.runV029Upgrade(ctx, from)
+			require.True(t, ctx.KVStore(app.keys[community.StoreKey]).Has(community.ParamsKey))
+			return versions, err
+		})
+		defer func() {
+			require.Contains(t, fmt.Sprint(recover()), "missing or invalid kavadist module account")
 			require.Equal(t, height-1, app.LastBlockHeight())
 		}()
 		app.BeginBlock(abci.RequestBeginBlock{Header: header(height)})
@@ -94,6 +115,8 @@ func TestV029Upgrade(t *testing.T) {
 				require.Equal(t, plan, pending)
 				require.Equal(t, uint64(1), app.upgradeKeeper.GetModuleVersionMap(ctx)[community.ModuleName])
 				require.False(t, ctx.KVStore(app.keys[community.StoreKey]).Has(community.ParamsKey))
+				addr := app.accountKeeper.GetModuleAddress(kavadist.KavaDistMacc)
+				require.NotNil(t, app.accountKeeper.GetAccount(ctx, addr))
 			}
 
 			calls := registerRehearsalUpgrade(app, plan.Name)
@@ -104,6 +127,7 @@ func TestV029Upgrade(t *testing.T) {
 			ctx := app.NewContext(true, header(h))
 			require.Equal(t, wantCalls, *calls)
 			require.Equal(t, uint64(3), app.upgradeKeeper.GetModuleVersionMap(ctx)[community.ModuleName])
+			require.Equal(t, uint64(2), app.upgradeKeeper.GetModuleVersionMap(ctx)[kavadist.ModuleName])
 			params, found := app.communityKeeper.GetParams(ctx)
 			require.True(t, found)
 			require.Equal(t, community.DefaultParams(), params)
