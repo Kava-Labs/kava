@@ -2,12 +2,41 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/kava-labs/kava/tests/upgrade/internal/checkpoint"
 )
+
+// Even make -n expands parse-time shell calls. Record every Go invocation
+// so an unrelated module lookup cannot silently bring back a network dependency.
+func TestOfflineMakeTargets(t *testing.T) {
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make is unavailable")
+	}
+	spy := filepath.Join(t.TempDir(), "go.sh")
+	if err := os.WriteFile(spy, []byte(`echo "$GOWORK $*" >> "$0.log"`), privateFile); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GO_SPY", spy)
+	t.Setenv("MAKEFLAGS", "")
+	cmd := exec.CommandContext(t.Context(), "make", "-C", "../..",
+		`GO_BIN=sh "$$GO_SPY"`, "upgrade-verify", "test-upgrade")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("make: %v\n%s", err, out)
+	}
+	trace, err := os.ReadFile(spy + ".log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "off run -mod=readonly ./tests/upgrade upgrade-verify\n" +
+		"off run -mod=readonly ./tests/upgrade test-upgrade\n"
+	if string(trace) != want {
+		t.Fatalf("unexpected Go invocations:\n%s", trace)
+	}
+}
 
 func TestCacheLock(t *testing.T) {
 	dir := t.TempDir()
