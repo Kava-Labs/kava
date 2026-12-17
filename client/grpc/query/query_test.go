@@ -65,7 +65,6 @@ func TestNewQueryClient_ValidClient(t *testing.T) {
 		require.NotNil(t, client.Hard)
 		require.NotNil(t, client.Incentive)
 		require.NotNil(t, client.Issuance)
-		require.NotNil(t, client.Kavadist)
 		require.NotNil(t, client.Liquid)
 		require.NotNil(t, client.Pricefeed)
 		require.NotNil(t, client.Savings)

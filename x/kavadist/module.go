@@ -1,7 +1,6 @@
 package kavadist
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 
@@ -15,8 +14,6 @@ import (
 	"github.com/grpc-ecosystem/grpc-gateway/runtime"
 	"github.com/spf13/cobra"
 
-	"github.com/kava-labs/kava/x/kavadist/client/cli"
-	"github.com/kava-labs/kava/x/kavadist/keeper"
 	v2 "github.com/kava-labs/kava/x/kavadist/migrations/v2"
 	"github.com/kava-labs/kava/x/kavadist/types"
 )
@@ -69,20 +66,10 @@ func (AppModuleBasic) ValidateGenesis(cdc codec.JSONCodec, _ client.TxEncodingCo
 	return nil
 }
 
-// RegisterGRPCGatewayRoutes registers the gRPC Gateway routes for kavadist module.
-func (AppModuleBasic) RegisterGRPCGatewayRoutes(clientCtx client.Context, mux *runtime.ServeMux) {
-	if err := types.RegisterQueryHandlerClient(context.Background(), mux, types.NewQueryClient(clientCtx)); err != nil {
-		panic(err)
-	}
-}
-
-// GetTxCmd returns kavadist module's root tx command.
-func (a AppModuleBasic) GetTxCmd() *cobra.Command { return nil }
-
-// GetQueryCmd returns kavadist module's root query command.
-func (AppModuleBasic) GetQueryCmd() *cobra.Command {
-	return cli.GetQueryCmd()
-}
+// KavaDist has no query service. Multi-spend proposals use the governance CLI.
+func (AppModuleBasic) RegisterGRPCGatewayRoutes(client.Context, *runtime.ServeMux) {}
+func (AppModuleBasic) GetTxCmd() *cobra.Command                                    { return nil }
+func (AppModuleBasic) GetQueryCmd() *cobra.Command                                 { return nil }
 
 // ----------------------------------------------------------------------------
 // AppModule
@@ -92,7 +79,6 @@ func (AppModuleBasic) GetQueryCmd() *cobra.Command {
 type AppModule struct {
 	AppModuleBasic
 
-	keeper        keeper.Keeper
 	accountKeeper types.AccountKeeper
 	storeKey      storetypes.StoreKey
 	paramsKey     storetypes.StoreKey
@@ -100,11 +86,10 @@ type AppModule struct {
 
 // NewAppModule creates a new AppModule object
 func NewAppModule(
-	keeper keeper.Keeper, accountKeeper types.AccountKeeper, storeKey, paramsKey storetypes.StoreKey,
+	accountKeeper types.AccountKeeper, storeKey, paramsKey storetypes.StoreKey,
 ) AppModule {
 	return AppModule{
 		AppModuleBasic: NewAppModuleBasic(),
-		keeper:         keeper,
 		accountKeeper:  accountKeeper,
 		storeKey:       storeKey,
 		paramsKey:      paramsKey,
@@ -116,9 +101,8 @@ func (am AppModule) Name() string {
 	return am.AppModuleBasic.Name()
 }
 
-// RegisterServices registers read-only queries and retires v1 inflation state.
+// RegisterServices registers the migration that retires v1 inflation state.
 func (am AppModule) RegisterServices(cfg module.Configurator) {
-	types.RegisterQueryServer(cfg.QueryServer(), keeper.NewQueryServerImpl(am.keeper))
 	if err := cfg.RegisterMigration(types.ModuleName, 1, func(ctx sdk.Context) error {
 		return v2.Migrate(ctx, ctx.KVStore(am.storeKey), ctx.KVStore(am.paramsKey), am.accountKeeper)
 	}); err != nil {

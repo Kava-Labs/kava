@@ -452,14 +452,6 @@
     - [CommunityPoolMultiSpendProposalJSON](#kava.kavadist.v1beta1.CommunityPoolMultiSpendProposalJSON)
     - [MultiSpendRecipient](#kava.kavadist.v1beta1.MultiSpendRecipient)
   
-- [kava/kavadist/v1beta1/query.proto](#kava/kavadist/v1beta1/query.proto)
-    - [QueryBalanceRequest](#kava.kavadist.v1beta1.QueryBalanceRequest)
-    - [QueryBalanceResponse](#kava.kavadist.v1beta1.QueryBalanceResponse)
-    - [QueryParamsRequest](#kava.kavadist.v1beta1.QueryParamsRequest)
-    - [QueryParamsResponse](#kava.kavadist.v1beta1.QueryParamsResponse)
-  
-    - [Query](#kava.kavadist.v1beta1.Query)
-  
 - [kava/liquid/v1beta1/query.proto](#kava/liquid/v1beta1/query.proto)
     - [QueryDelegatedBalanceRequest](#kava.liquid.v1beta1.QueryDelegatedBalanceRequest)
     - [QueryDelegatedBalanceResponse](#kava.liquid.v1beta1.QueryDelegatedBalanceResponse)
@@ -6215,7 +6207,7 @@ InfrastructureParams define the parameters for infrastructure rewards.
 <a name="kava.kavadist.v1beta1.Params"></a>
 
 ### Params
-Params retains the legacy KavaDist response. Inflation is retired and all schedules are empty.
+Params preserves the legacy genesis format. Imported schedules are ignored.
 
 
 | Field | Type | Label | Description |
@@ -6366,83 +6358,6 @@ MultiSpendRecipient defines a recipient and the amount of coins they are receivi
  <!-- end enums -->
 
  <!-- end HasExtensions -->
-
- <!-- end services -->
-
-
-
-<a name="kava/kavadist/v1beta1/query.proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## kava/kavadist/v1beta1/query.proto
-
-
-
-<a name="kava.kavadist.v1beta1.QueryBalanceRequest"></a>
-
-### QueryBalanceRequest
-QueryBalanceRequest defines the request type for querying x/kavadist balance.
-
-
-
-
-
-
-<a name="kava.kavadist.v1beta1.QueryBalanceResponse"></a>
-
-### QueryBalanceResponse
-QueryBalanceResponse defines the response type for querying x/kavadist balance.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `coins` | [cosmos.base.v1beta1.Coin](#cosmos.base.v1beta1.Coin) | repeated |  |
-
-
-
-
-
-
-<a name="kava.kavadist.v1beta1.QueryParamsRequest"></a>
-
-### QueryParamsRequest
-QueryParamsRequest defines the request type for querying x/kavadist parameters.
-
-
-
-
-
-
-<a name="kava.kavadist.v1beta1.QueryParamsResponse"></a>
-
-### QueryParamsResponse
-QueryParamsResponse defines the response type for querying x/kavadist parameters.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `params` | [Params](#kava.kavadist.v1beta1.Params) |  |  |
-
-
-
-
-
- <!-- end messages -->
-
- <!-- end enums -->
-
- <!-- end HasExtensions -->
-
-
-<a name="kava.kavadist.v1beta1.Query"></a>
-
-### Query
-Query defines the gRPC querier service.
-
-| Method Name | Request Type | Response Type | Description | HTTP Verb | Endpoint |
-| ----------- | ------------ | ------------- | ------------| ------- | -------- |
-| `Params` | [QueryParamsRequest](#kava.kavadist.v1beta1.QueryParamsRequest) | [QueryParamsResponse](#kava.kavadist.v1beta1.QueryParamsResponse) | Params returns inactive defaults for compatibility, including at historical heights. | GET|/kava/kavadist/v1beta1/parameters|
-| `Balance` | [QueryBalanceRequest](#kava.kavadist.v1beta1.QueryBalanceRequest) | [QueryBalanceResponse](#kava.kavadist.v1beta1.QueryBalanceResponse) | Balance queries the balance of all coins of x/kavadist module. | GET|/kava/kavadist/v1beta1/balance|
 
  <!-- end services -->
 

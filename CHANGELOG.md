@@ -38,8 +38,12 @@ Ref: https://keepachangelog.com/en/1.0.0/
 
 ### State Machine Breaking Changes
 
-- (kavadist) Retire inflation and infrastructure payouts, revoke mint permission and remove the obsolete schedules and committee grants. The balance query and community pool multi-spend proposals remain available.
+- (kavadist) Retire inflation and infrastructure payouts, revoke mint permission and remove the obsolete schedules and committee grants. Community pool multi-spend proposals remain available.
 - (community) Remove the one-time inflation switch and fund consolidation. Preserve the current staking reward rate, payout timing and fractional remainder.
+
+### Client Breaking
+
+- (kavadist) Remove the balance and parameters queries from gRPC, REST, the CLI and the Go query client. Use Bank's `AllBalances` with the `kavadist` module account address from Auth. The retired schedules have no replacement.
 
 ## [v0.28.0]
 

@@ -30,7 +30,7 @@ var _ = time.Kitchen
 // proto package needs to be updated.
 const _ = proto.GoGoProtoPackageIsVersion3 // please upgrade the proto package
 
-// Params retains the legacy KavaDist response. Inflation is retired and all schedules are empty.
+// Params preserves the legacy genesis format. Imported schedules are ignored.
 type Params struct {
 	Active               bool                 `protobuf:"varint,1,opt,name=active,proto3" json:"active,omitempty"`
 	Periods              []Period             `protobuf:"bytes,3,rep,name=periods,proto3" json:"periods"`

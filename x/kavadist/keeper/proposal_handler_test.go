@@ -6,10 +6,10 @@ import (
 	sdkmath "cosmossdk.io/math"
 	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	govv1beta1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
 	"github.com/stretchr/testify/require"
 
 	"github.com/kava-labs/kava/app"
-	"github.com/kava-labs/kava/x/kavadist/keeper"
 	"github.com/kava-labs/kava/x/kavadist/types"
 )
 
@@ -39,8 +39,13 @@ func TestHandleCommunityPoolMultiSpendProposal(t *testing.T) {
 			Amount:  sdk.NewCoins(sdk.NewInt64Coin("ukava", proposalAmount2)),
 		},
 	})
-	err := keeper.HandleCommunityPoolMultiSpendProposal(ctx, chain.GetKavadistKeeper(), proposal)
+	// Exercise the registered governance type and route used by stored proposals.
+	encoded, err := chain.AppCodec().MarshalInterface(proposal)
 	require.NoError(t, err)
+	var content govv1beta1.Content
+	require.NoError(t, chain.AppCodec().UnmarshalInterface(encoded, &content))
+	handler := chain.GetGovKeeper().LegacyRouter().GetRoute(content.ProposalRoute())
+	require.NoError(t, handler(ctx, content))
 
 	balances := chain.GetBankKeeper().GetAllBalances(ctx, addr)
 	expected := initBalances.AmountOf("ukava").Add(sdkmath.NewInt(proposalAmount1 + proposalAmount2))

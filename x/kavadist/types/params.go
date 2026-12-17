@@ -10,5 +10,5 @@ type PartnerRewards []PartnerReward
 func (p *Params) String() string { return proto.CompactTextString(p) }
 func (p *Period) String() string { return proto.CompactTextString(p) }
 
-// DefaultParams describes the permanent, inactive state returned to existing clients.
+// DefaultParams describes the inactive state in new genesis exports.
 func DefaultParams() Params { return Params{} }

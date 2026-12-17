@@ -10,7 +10,7 @@ option go_package = "github.com/kava-labs/kava/x/kavadist/types";
 option (gogoproto.goproto_getters_all) = false;
 option (gogoproto.goproto_stringer_all) = false;
 
-// Params retains the legacy KavaDist response. Inflation is retired and all schedules are empty.
+// Params preserves the legacy genesis format. Imported schedules are ignored.
 message Params {
   bool active = 1;
   repeated Period periods = 3 [(gogoproto.nullable) = false];

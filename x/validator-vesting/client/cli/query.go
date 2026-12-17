@@ -11,7 +11,7 @@ import (
 	"github.com/kava-labs/kava/x/validator-vesting/types"
 )
 
-// GetQueryCmd returns the cli query commands for the kavadist module
+// GetQueryCmd returns the cli query commands for the validator vesting module
 func GetQueryCmd() *cobra.Command {
 	valVestingQueryCmd := &cobra.Command{
 		Use:   types.QueryPath,

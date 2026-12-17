@@ -85,7 +85,7 @@ func TestGenesis(t *testing.T) {
 			it := ctx.KVStore(key).Iterator(nil, nil)
 			require.False(t, it.Valid())
 			require.NoError(t, it.Close())
-			am := kavadist.NewAppModule(chain.GetKavadistKeeper(), ak, key, chain.GetKVStoreKey(paramstypes.StoreKey))
+			am := kavadist.NewAppModule(ak, key, chain.GetKVStoreKey(paramstypes.StoreKey))
 			require.JSONEq(t, string(am.DefaultGenesis(cdc)), string(am.ExportGenesis(ctx, cdc)))
 			_, begins := any(am).(module.BeginBlockAppModule)
 			_, ends := any(am).(module.EndBlockAppModule)
