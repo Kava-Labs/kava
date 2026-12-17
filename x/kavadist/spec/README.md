@@ -1,20 +1,22 @@
 <!--
 order: 0
-title: "Kavadist Overview"
+title: "KavaDist Overview"
 parent:
   title: "kavadist"
 -->
 
-# `kavadist`
+# `x/kavadist`
 
-<!-- TOC -->
-1. **[Concepts](01_concepts.md)**
-2. **[State](02_state.md)**
-3. **[Messages](03_messages.md)**
-4. **[Events](04_events.md)**
-5. **[Params](05_params.md)**
-6. **[BeginBlock](06_begin_block.md)**
+KavaDist retains the community pool multi-spend proposal and two read-only
+queries. Multi-spend proposals use the distribution fee pool and reject
+blocked recipients. The `balance` query reports the coins in the `kavadist`
+module account. The legacy `params` query always returns an inactive module
+with empty schedules and recipient lists.
 
-## Abstract
+Consensus version 2 removes inflation, infrastructure payouts and block
+events. The migration deletes the module's clock and parameter subspace
+and revokes mint permission. The `kavadist` and `kava-fund` accounts keep
+their balances. Importing an older genesis discards the schedules and
+revokes any imported mint permission on `kavadist`.
 
-`x/kavadist` is an implementation of a Cosmos SDK Module that allows for governance controlled minting of coins into a module account. Coins are minted during inflationary periods, for which each period has a governance specified APR and duration. Additionally, coin rewards for governance specified infrastructure partners are minted and distributed.
+Community-funded staking rewards are paid by `x/community`.

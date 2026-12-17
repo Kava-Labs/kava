@@ -11742,7 +11742,9 @@ paths:
         - Kavadist
   /kava/kavadist/v1beta1/parameters:
     get:
-      summary: Params queries the parameters of x/kavadist module.
+      summary: >-
+        Params returns inactive defaults for compatibility, including at
+        historical heights.
       operationId: KavadistParams
       responses:
         '200':
@@ -11772,12 +11774,7 @@ paths:
                           type: string
                           format: byte
                           title: example "1.000000003022265980"  - 10% inflation
-                      title: >-
-                        Period stores the specified start and end dates, and the
-                        inflation, expressed as a decimal
-
-                        representing the yearly APR of KAVA tokens that will be
-                        minted during that period
+                      description: Period describes a historical inflation schedule.
                   infrastructure_params:
                     type: object
                     properties:
@@ -11798,12 +11795,7 @@ paths:
                               type: string
                               format: byte
                               title: example "1.000000003022265980"  - 10% inflation
-                          title: >-
-                            Period stores the specified start and end dates, and
-                            the inflation, expressed as a decimal
-
-                            representing the yearly APR of KAVA tokens that will
-                            be minted during that period
+                          description: Period describes a historical inflation schedule.
                       core_rewards:
                         type: array
                         items:
@@ -11847,7 +11839,9 @@ paths:
                     description: >-
                       InfrastructureParams define the parameters for
                       infrastructure rewards.
-                title: Params governance parameters for kavadist module
+                description: >-
+                  Params retains the legacy KavaDist response. Inflation is
+                  retired and all schedules are empty.
             description: >-
               QueryParamsResponse defines the response type for querying
               x/kavadist parameters.
@@ -51431,12 +51425,7 @@ definitions:
               type: string
               format: byte
               title: example "1.000000003022265980"  - 10% inflation
-          title: >-
-            Period stores the specified start and end dates, and the inflation,
-            expressed as a decimal
-
-            representing the yearly APR of KAVA tokens that will be minted
-            during that period
+          description: Period describes a historical inflation schedule.
       core_rewards:
         type: array
         items:
@@ -51499,12 +51488,7 @@ definitions:
               type: string
               format: byte
               title: example "1.000000003022265980"  - 10% inflation
-          title: >-
-            Period stores the specified start and end dates, and the inflation,
-            expressed as a decimal
-
-            representing the yearly APR of KAVA tokens that will be minted
-            during that period
+          description: Period describes a historical inflation schedule.
       infrastructure_params:
         type: object
         properties:
@@ -51525,12 +51509,7 @@ definitions:
                   type: string
                   format: byte
                   title: example "1.000000003022265980"  - 10% inflation
-              title: >-
-                Period stores the specified start and end dates, and the
-                inflation, expressed as a decimal
-
-                representing the yearly APR of KAVA tokens that will be minted
-                during that period
+              description: Period describes a historical inflation schedule.
           core_rewards:
             type: array
             items:
@@ -51571,7 +51550,9 @@ definitions:
                 PartnerRewards defines the reward schedule for partner
                 infrastructure providers.
         description: InfrastructureParams define the parameters for infrastructure rewards.
-    title: Params governance parameters for kavadist module
+    description: >-
+      Params retains the legacy KavaDist response. Inflation is retired and all
+      schedules are empty.
   kava.kavadist.v1beta1.PartnerReward:
     type: object
     properties:
@@ -51608,12 +51589,7 @@ definitions:
         type: string
         format: byte
         title: example "1.000000003022265980"  - 10% inflation
-    title: >-
-      Period stores the specified start and end dates, and the inflation,
-      expressed as a decimal
-
-      representing the yearly APR of KAVA tokens that will be minted during that
-      period
+    description: Period describes a historical inflation schedule.
   kava.kavadist.v1beta1.QueryBalanceResponse:
     type: object
     properties:
@@ -51659,12 +51635,7 @@ definitions:
                   type: string
                   format: byte
                   title: example "1.000000003022265980"  - 10% inflation
-              title: >-
-                Period stores the specified start and end dates, and the
-                inflation, expressed as a decimal
-
-                representing the yearly APR of KAVA tokens that will be minted
-                during that period
+              description: Period describes a historical inflation schedule.
           infrastructure_params:
             type: object
             properties:
@@ -51685,12 +51656,7 @@ definitions:
                       type: string
                       format: byte
                       title: example "1.000000003022265980"  - 10% inflation
-                  title: >-
-                    Period stores the specified start and end dates, and the
-                    inflation, expressed as a decimal
-
-                    representing the yearly APR of KAVA tokens that will be
-                    minted during that period
+                  description: Period describes a historical inflation schedule.
               core_rewards:
                 type: array
                 items:
@@ -51733,7 +51699,9 @@ definitions:
             description: >-
               InfrastructureParams define the parameters for infrastructure
               rewards.
-        title: Params governance parameters for kavadist module
+        description: >-
+          Params retains the legacy KavaDist response. Inflation is retired and
+          all schedules are empty.
     description: >-
       QueryParamsResponse defines the response type for querying x/kavadist
       parameters.

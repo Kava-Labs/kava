@@ -10,7 +10,7 @@ option go_package = "github.com/kava-labs/kava/x/kavadist/types";
 option (gogoproto.goproto_getters_all) = false;
 option (gogoproto.goproto_stringer_all) = false;
 
-// Params governance parameters for kavadist module
+// Params retains the legacy KavaDist response. Inflation is retired and all schedules are empty.
 message Params {
   bool active = 1;
   repeated Period periods = 3 [(gogoproto.nullable) = false];
@@ -58,8 +58,7 @@ message PartnerReward {
   option (gogoproto.goproto_stringer) = true;
 }
 
-// Period stores the specified start and end dates, and the inflation, expressed as a decimal
-// representing the yearly APR of KAVA tokens that will be minted during that period
+// Period describes a historical inflation schedule.
 message Period {
   option (gogoproto.equal) = true;
 

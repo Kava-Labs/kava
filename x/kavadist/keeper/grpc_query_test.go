@@ -1,116 +1,35 @@
 package keeper_test
 
 import (
-	"context"
-	"fmt"
+	"testing"
 
-	sdkmath "cosmossdk.io/math"
+	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/stretchr/testify/require"
 
+	"github.com/kava-labs/kava/app"
+	"github.com/kava-labs/kava/x/kavadist/keeper"
 	"github.com/kava-labs/kava/x/kavadist/types"
 )
 
-func (suite *keeperTestSuite) TestGRPCParams() {
-	ctx, keeper, queryClient := suite.Ctx, suite.Keeper, suite.QueryClient
+func TestQueries(t *testing.T) {
+	chain := app.NewTestApp().InitializeFromGenesisStates()
+	ctx := chain.NewContext(false, tmproto.Header{})
+	server := chain.NewQueryServerTestHelper(ctx)
+	types.RegisterQueryServer(server, keeper.NewQueryServerImpl(chain.GetKavadistKeeper()))
+	client := types.NewQueryClient(server)
 
-	var (
-		params    types.Params
-		req       *types.QueryParamsRequest
-		expParams types.Params
-	)
+	params, err := client.Params(t.Context(), &types.QueryParamsRequest{})
+	require.NoError(t, err)
+	require.Equal(t, types.Params{}, params.Params)
 
-	testCases := []struct {
-		msg      string
-		malleate func()
-		expPass  bool
-	}{
-		{
-			"response with default params",
-			func() {
-				expParams = types.DefaultParams()
-				keeper.SetParams(ctx, expParams)
-				req = &types.QueryParamsRequest{}
-			},
-			true,
-		},
-		{
-			"response with params",
-			func() {
-				params = types.Params{
-					Active:  true,
-					Periods: suite.TestPeriods,
-				}
-				keeper.SetParams(ctx, params)
-				req = &types.QueryParamsRequest{}
-				expParams = params
-			},
-			true,
-		},
-	}
+	balance, err := client.Balance(t.Context(), &types.QueryBalanceRequest{})
+	require.NoError(t, err)
+	require.Empty(t, balance.Coins)
 
-	for _, testCase := range testCases {
-		suite.Run(fmt.Sprintf("Case %s", testCase.msg), func() {
-			testCase.malleate()
-
-			paramsRes, err := queryClient.Params(context.Background(), req)
-
-			if testCase.expPass {
-				suite.Require().NoError(err)
-				suite.Require().NotNil(paramsRes)
-				suite.Require().True(expParams.Equal(paramsRes.Params))
-			} else {
-				suite.Require().Error(err)
-			}
-		})
-	}
-}
-
-func (suite *keeperTestSuite) TestGRPCBalance() {
-	ctx, queryClient := suite.Ctx, suite.QueryClient
-
-	var (
-		req      *types.QueryBalanceRequest
-		expCoins sdk.Coins
-	)
-
-	testCases := []struct {
-		msg      string
-		malleate func()
-		expPass  bool
-	}{
-		{
-			"response with no balance",
-			func() {
-				expCoins = sdk.Coins{}
-				req = &types.QueryBalanceRequest{}
-			},
-			true,
-		},
-		{
-			"response with balance",
-			func() {
-				expCoins = sdk.Coins{
-					sdk.NewCoin("ukava", sdkmath.NewInt(100)),
-				}
-				suite.App.FundModuleAccount(ctx, types.ModuleName, expCoins)
-				req = &types.QueryBalanceRequest{}
-			},
-			true,
-		},
-	}
-
-	for _, testCase := range testCases {
-		suite.Run(fmt.Sprintf("Case %s", testCase.msg), func() {
-			testCase.malleate()
-
-			res, err := queryClient.Balance(context.Background(), req)
-
-			if testCase.expPass {
-				suite.Require().NoError(err)
-				suite.Require().True(expCoins.IsEqual(res.Coins))
-			} else {
-				suite.Require().Error(err)
-			}
-		})
-	}
+	funds := sdk.NewCoins(sdk.NewInt64Coin("ukava", 100), sdk.NewInt64Coin("hard", 200))
+	require.NoError(t, chain.FundModuleAccount(ctx, types.KavaDistMacc, funds))
+	balance, err = client.Balance(t.Context(), &types.QueryBalanceRequest{})
+	require.NoError(t, err)
+	require.Equal(t, funds, balance.Coins)
 }

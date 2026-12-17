@@ -10,7 +10,7 @@ option go_package = "github.com/kava-labs/kava/x/kavadist/types";
 
 // Query defines the gRPC querier service.
 service Query {
-  // Params queries the parameters of x/kavadist module.
+  // Params returns inactive defaults for compatibility, including at historical heights.
   rpc Params(QueryParamsRequest) returns (QueryParamsResponse) {
     option (google.api.http).get = "/kava/kavadist/v1beta1/parameters";
   }

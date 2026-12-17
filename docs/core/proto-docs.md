@@ -6215,7 +6215,7 @@ InfrastructureParams define the parameters for infrastructure rewards.
 <a name="kava.kavadist.v1beta1.Params"></a>
 
 ### Params
-Params governance parameters for kavadist module
+Params retains the legacy KavaDist response. Inflation is retired and all schedules are empty.
 
 
 | Field | Type | Label | Description |
@@ -6248,8 +6248,7 @@ PartnerRewards defines the reward schedule for partner infrastructure providers.
 <a name="kava.kavadist.v1beta1.Period"></a>
 
 ### Period
-Period stores the specified start and end dates, and the inflation, expressed as a decimal
-representing the yearly APR of KAVA tokens that will be minted during that period
+Period describes a historical inflation schedule.
 
 
 | Field | Type | Label | Description |
@@ -6442,7 +6441,7 @@ Query defines the gRPC querier service.
 
 | Method Name | Request Type | Response Type | Description | HTTP Verb | Endpoint |
 | ----------- | ------------ | ------------- | ------------| ------- | -------- |
-| `Params` | [QueryParamsRequest](#kava.kavadist.v1beta1.QueryParamsRequest) | [QueryParamsResponse](#kava.kavadist.v1beta1.QueryParamsResponse) | Params queries the parameters of x/kavadist module. | GET|/kava/kavadist/v1beta1/parameters|
+| `Params` | [QueryParamsRequest](#kava.kavadist.v1beta1.QueryParamsRequest) | [QueryParamsResponse](#kava.kavadist.v1beta1.QueryParamsResponse) | Params returns inactive defaults for compatibility, including at historical heights. | GET|/kava/kavadist/v1beta1/parameters|
 | `Balance` | [QueryBalanceRequest](#kava.kavadist.v1beta1.QueryBalanceRequest) | [QueryBalanceResponse](#kava.kavadist.v1beta1.QueryBalanceResponse) | Balance queries the balance of all coins of x/kavadist module. | GET|/kava/kavadist/v1beta1/balance|
 
  <!-- end services -->

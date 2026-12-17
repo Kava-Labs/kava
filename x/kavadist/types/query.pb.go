@@ -245,7 +245,7 @@ const _ = grpc.SupportPackageIsVersion4
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://godoc.org/google.golang.org/grpc#ClientConn.NewStream.
 type QueryClient interface {
-	// Params queries the parameters of x/kavadist module.
+	// Params returns inactive defaults for compatibility, including at historical heights.
 	Params(ctx context.Context, in *QueryParamsRequest, opts ...grpc.CallOption) (*QueryParamsResponse, error)
 	// Balance queries the balance of all coins of x/kavadist module.
 	Balance(ctx context.Context, in *QueryBalanceRequest, opts ...grpc.CallOption) (*QueryBalanceResponse, error)
@@ -279,7 +279,7 @@ func (c *queryClient) Balance(ctx context.Context, in *QueryBalanceRequest, opts
 
 // QueryServer is the server API for Query service.
 type QueryServer interface {
-	// Params queries the parameters of x/kavadist module.
+	// Params returns inactive defaults for compatibility, including at historical heights.
 	Params(context.Context, *QueryParamsRequest) (*QueryParamsResponse, error)
 	// Balance queries the balance of all coins of x/kavadist module.
 	Balance(context.Context, *QueryBalanceRequest) (*QueryBalanceResponse, error)

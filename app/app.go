@@ -244,7 +244,7 @@ var (
 		ibctransfertypes.ModuleName:     {authtypes.Minter, authtypes.Burner},
 		evmtypes.ModuleName:             {authtypes.Minter, authtypes.Burner}, // used for secure addition and subtraction of balance using module account
 		evmutiltypes.ModuleName:         {authtypes.Minter, authtypes.Burner},
-		kavadisttypes.KavaDistMacc:      {authtypes.Minter},
+		kavadisttypes.KavaDistMacc:      nil,
 		auctiontypes.ModuleName:         nil,
 		issuancetypes.ModuleAccountName: {authtypes.Minter, authtypes.Burner},
 		bep3types.ModuleName:            {authtypes.Burner, authtypes.Minter},
@@ -422,7 +422,6 @@ func NewApp(
 	slashingSubspace := app.paramsKeeper.Subspace(slashingtypes.ModuleName)
 	govSubspace := app.paramsKeeper.Subspace(govtypes.ModuleName).WithKeyTable(govv1.ParamKeyTable())
 	crisisSubspace := app.paramsKeeper.Subspace(crisistypes.ModuleName)
-	kavadistSubspace := app.paramsKeeper.Subspace(kavadisttypes.ModuleName)
 	auctionSubspace := app.paramsKeeper.Subspace(auctiontypes.ModuleName)
 	issuanceSubspace := app.paramsKeeper.Subspace(issuancetypes.ModuleName)
 	bep3Subspace := app.paramsKeeper.Subspace(bep3types.ModuleName)
@@ -685,9 +684,6 @@ func NewApp(
 	)
 
 	app.kavadistKeeper = kavadistkeeper.NewKeeper(
-		appCodec,
-		keys[kavadisttypes.StoreKey],
-		kavadistSubspace,
 		app.bankKeeper,
 		app.accountKeeper,
 		app.distrKeeper,
@@ -830,7 +826,9 @@ func NewApp(
 		transferModule,
 		vesting.NewAppModule(app.accountKeeper, app.bankKeeper),
 		authzmodule.NewAppModule(appCodec, app.authzKeeper, app.accountKeeper, app.bankKeeper, app.interfaceRegistry),
-		kavadist.NewAppModule(app.kavadistKeeper, app.accountKeeper),
+		kavadist.NewAppModule(
+			app.kavadistKeeper, app.accountKeeper, keys[kavadisttypes.StoreKey], keys[paramstypes.StoreKey],
+		),
 		auction.NewAppModule(app.auctionKeeper, app.accountKeeper, app.bankKeeper),
 		issuance.NewAppModule(app.issuanceKeeper, app.accountKeeper, app.bankKeeper),
 		bep3.NewAppModule(app.bep3Keeper, app.accountKeeper, app.bankKeeper),
@@ -874,7 +872,6 @@ func NewApp(
 		stakingtypes.ModuleName,
 		feemarkettypes.ModuleName,
 		evmtypes.ModuleName,
-		kavadisttypes.ModuleName,
 		// Auction begin blocker will close out expired auctions and pay debt back to cdp.
 		// It should be run before cdp begin blocker which cancels out debt with stable and starts more auctions.
 		auctiontypes.ModuleName,
@@ -884,7 +881,8 @@ func NewApp(
 		issuancetypes.ModuleName,
 		incentivetypes.ModuleName,
 		ibcexported.ModuleName,
-		// Add all remaining modules with an empty begin blocker below since cosmos 0.45.0 requires it
+		// The SDK requires all modules in the order, including those without a begin blocker.
+		kavadisttypes.ModuleName,
 		swaptypes.ModuleName,
 		vestingtypes.ModuleName,
 		pricefeedtypes.ModuleName,
@@ -915,7 +913,7 @@ func NewApp(
 		// fee market module must go after evm module in order to retrieve the block gas used.
 		feemarkettypes.ModuleName,
 		pricefeedtypes.ModuleName,
-		// Add all remaining modules with an empty end blocker below since cosmos 0.45.0 requires it
+		// The SDK requires all modules in the order, including those without an end blocker.
 		capabilitytypes.ModuleName,
 		incentivetypes.ModuleName,
 		issuancetypes.ModuleName,
@@ -1092,6 +1090,12 @@ func (app *App) InitChainer(ctx sdk.Context, req abci.RequestInitChain) abci.Res
 	var genesisState GenesisState
 	if err := tmjson.Unmarshal(req.AppStateBytes, &genesisState); err != nil {
 		panic(err)
+	}
+
+	// The SDK skips absent modules. Even a partial genesis may import the
+	// legacy KavaDist minter via x/auth, so always run its account cleanup.
+	if genesisState[kavadisttypes.ModuleName] == nil {
+		genesisState[kavadisttypes.ModuleName] = kavadist.AppModuleBasic{}.DefaultGenesis(app.appCodec)
 	}
 
 	// Store current module versions in kava-10 to setup future in-place upgrades.

@@ -19,16 +19,13 @@ func NewQueryServerImpl(k Keeper) types.QueryServer {
 
 var _ types.QueryServer = queryServer{}
 
-func (s queryServer) Balance(ctx context.Context, req *types.QueryBalanceRequest) (*types.QueryBalanceResponse, error) {
+func (s queryServer) Balance(ctx context.Context, _ *types.QueryBalanceRequest) (*types.QueryBalanceResponse, error) {
 	sdkCtx := sdk.UnwrapSDKContext(ctx)
-	acc := s.keeper.accountKeeper.GetModuleAccount(sdkCtx, types.KavaDistMacc)
-	balance := s.keeper.bankKeeper.GetAllBalances(sdkCtx, acc.GetAddress())
+	balance := s.keeper.bankKeeper.GetAllBalances(sdkCtx, s.keeper.moduleAddress)
 	return &types.QueryBalanceResponse{Coins: balance}, nil
 }
 
-func (s queryServer) Params(ctx context.Context, req *types.QueryParamsRequest) (*types.QueryParamsResponse, error) {
-	sdkCtx := sdk.UnwrapSDKContext(ctx)
-	params := s.keeper.GetParams(sdkCtx)
-
-	return &types.QueryParamsResponse{Params: params}, nil
+// Params retains the legacy query without maintaining a parameter subspace.
+func (queryServer) Params(context.Context, *types.QueryParamsRequest) (*types.QueryParamsResponse, error) {
+	return &types.QueryParamsResponse{Params: types.DefaultParams()}, nil
 }

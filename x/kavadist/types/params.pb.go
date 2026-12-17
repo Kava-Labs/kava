@@ -30,7 +30,7 @@ var _ = time.Kitchen
 // proto package needs to be updated.
 const _ = proto.GoGoProtoPackageIsVersion3 // please upgrade the proto package
 
-// Params governance parameters for kavadist module
+// Params retains the legacy KavaDist response. Inflation is retired and all schedules are empty.
 type Params struct {
 	Active               bool                 `protobuf:"varint,1,opt,name=active,proto3" json:"active,omitempty"`
 	Periods              []Period             `protobuf:"bytes,3,rep,name=periods,proto3" json:"periods"`
@@ -187,8 +187,7 @@ func (m *PartnerReward) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_PartnerReward proto.InternalMessageInfo
 
-// Period stores the specified start and end dates, and the inflation, expressed as a decimal
-// representing the yearly APR of KAVA tokens that will be minted during that period
+// Period describes a historical inflation schedule.
 type Period struct {
 	// example "2020-03-01T15:20:00Z"
 	Start time.Time `protobuf:"bytes,1,opt,name=start,proto3,stdtime" json:"start"`
