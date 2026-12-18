@@ -14,7 +14,6 @@ func (k Keeper) Repay(ctx sdk.Context, sender, owner sdk.AccAddress, coins sdk.C
 	if !found {
 		return types.ErrBorrowNotFound
 	}
-	// Call incentive hook
 	k.BeforeBorrowModified(ctx, borrow)
 
 	// Sync borrow interest so loan is up-to-date
@@ -66,7 +65,6 @@ func (k Keeper) Repay(ctx sdk.Context, sender, owner sdk.AccAddress, coins sdk.C
 		return err
 	}
 
-	// Call incentive hook
 	k.AfterBorrowModified(ctx, borrow)
 
 	ctx.EventManager().EmitEvent(

@@ -12,10 +12,12 @@ import (
 	"github.com/cosmos/cosmos-sdk/baseapp"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
+	params "github.com/cosmos/cosmos-sdk/x/params/types"
 	upgrade "github.com/cosmos/cosmos-sdk/x/upgrade/types"
 	"github.com/stretchr/testify/require"
 
 	community "github.com/kava-labs/kava/x/community/types"
+	incentive "github.com/kava-labs/kava/x/incentive/types"
 	kavadist "github.com/kava-labs/kava/x/kavadist/types"
 )
 
@@ -55,6 +57,8 @@ func TestV029Upgrade(t *testing.T) {
 		run(app)
 	}
 
+	claim := []byte{0x01, 0xfe}
+	deadline := []byte("incentive/ClaimEnd")
 	var before []byte
 	withApp(func(app *App) {
 		TestApp{App: *app}.InitializeFromGenesisStatesWithTime(start)
@@ -62,6 +66,9 @@ func TestV029Upgrade(t *testing.T) {
 		ctx := app.NewContext(false, header(height-1))
 		ctx.KVStore(app.keys[community.StoreKey]).Delete(community.ParamsKey)
 		versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
+		ctx.KVStore(app.keys[incentive.StoreKey]).Set(claim, []byte("legacy claim"))
+		ctx.KVStore(app.keys[params.StoreKey]).Set(deadline, []byte(`"2030-01-01T00:00:00Z"`))
+		versions[incentive.ModuleName] = 1
 		versions[community.ModuleName] = 1
 		versions[kavadist.ModuleName] = 1
 		app.upgradeKeeper.SetModuleVersionMap(ctx, versions)
@@ -83,7 +90,7 @@ func TestV029Upgrade(t *testing.T) {
 	})
 
 	// Simulate a missing account only in the uncommitted block. KavaDist
-	// must fail after Community wrote its params. Reopen U-1 below.
+	// must fail after Community and Incentive migrated. Reopen U-1 below.
 	withApp(func(app *App) {
 		app.upgradeKeeper.SetUpgradeHandler(plan.Name, func(
 			ctx sdk.Context, _ upgrade.Plan, from module.VersionMap,
@@ -92,6 +99,8 @@ func TestV029Upgrade(t *testing.T) {
 			app.accountKeeper.RemoveAccount(ctx, acc)
 			versions, err := app.runV029Upgrade(ctx, from)
 			require.True(t, ctx.KVStore(app.keys[community.StoreKey]).Has(community.ParamsKey))
+			require.False(t, ctx.KVStore(app.keys[incentive.StoreKey]).Has(claim))
+			require.False(t, ctx.KVStore(app.keys[params.StoreKey]).Has(deadline))
 			return versions, err
 		})
 		defer func() {
@@ -115,6 +124,8 @@ func TestV029Upgrade(t *testing.T) {
 				require.Equal(t, plan, pending)
 				require.Equal(t, uint64(1), app.upgradeKeeper.GetModuleVersionMap(ctx)[community.ModuleName])
 				require.False(t, ctx.KVStore(app.keys[community.StoreKey]).Has(community.ParamsKey))
+				require.True(t, ctx.KVStore(app.keys[incentive.StoreKey]).Has(claim))
+				require.True(t, ctx.KVStore(app.keys[params.StoreKey]).Has(deadline))
 				addr := app.accountKeeper.GetModuleAddress(kavadist.KavaDistMacc)
 				require.NotNil(t, app.accountKeeper.GetAccount(ctx, addr))
 			}
@@ -128,6 +139,7 @@ func TestV029Upgrade(t *testing.T) {
 			require.Equal(t, wantCalls, *calls)
 			require.Equal(t, uint64(3), app.upgradeKeeper.GetModuleVersionMap(ctx)[community.ModuleName])
 			require.Equal(t, uint64(2), app.upgradeKeeper.GetModuleVersionMap(ctx)[kavadist.ModuleName])
+			requireRetiredIncentive(t, app, ctx)
 			params, found := app.communityKeeper.GetParams(ctx)
 			require.True(t, found)
 			require.Equal(t, community.DefaultParams(), params)

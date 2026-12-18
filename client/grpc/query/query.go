@@ -33,7 +33,6 @@ import (
 	earntypes "github.com/kava-labs/kava/x/earn/types"
 	evmutiltypes "github.com/kava-labs/kava/x/evmutil/types"
 	hardtypes "github.com/kava-labs/kava/x/hard/types"
-	incentivetypes "github.com/kava-labs/kava/x/incentive/types"
 	issuancetypes "github.com/kava-labs/kava/x/issuance/types"
 	liquidtypes "github.com/kava-labs/kava/x/liquid/types"
 	pricefeedtypes "github.com/kava-labs/kava/x/pricefeed/types"
@@ -79,7 +78,6 @@ type QueryClient struct {
 	Earn      earntypes.QueryClient
 	Evmutil   evmutiltypes.QueryClient
 	Hard      hardtypes.QueryClient
-	Incentive incentivetypes.QueryClient
 	Issuance  issuancetypes.QueryClient
 	Liquid    liquidtypes.QueryClient
 	Pricefeed pricefeedtypes.QueryClient
@@ -124,7 +122,6 @@ func NewQueryClient(grpcEndpoint string) (*QueryClient, error) {
 		Earn:      earntypes.NewQueryClient(conn),
 		Evmutil:   evmutiltypes.NewQueryClient(conn),
 		Hard:      hardtypes.NewQueryClient(conn),
-		Incentive: incentivetypes.NewQueryClient(conn),
 		Issuance:  issuancetypes.NewQueryClient(conn),
 		Liquid:    liquidtypes.NewQueryClient(conn),
 		Pricefeed: pricefeedtypes.NewQueryClient(conn),

@@ -1,0 +1,254 @@
+package app
+
+import (
+	"math/rand"
+	"testing"
+	"time"
+
+	dbm "github.com/cometbft/cometbft-db"
+	abci "github.com/cometbft/cometbft/abci/types"
+	"github.com/cometbft/cometbft/libs/log"
+	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
+	"github.com/cosmos/cosmos-sdk/baseapp"
+	"github.com/cosmos/cosmos-sdk/client"
+	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
+	"github.com/cosmos/cosmos-sdk/testutil/sims"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+	distr "github.com/cosmos/cosmos-sdk/x/distribution/types"
+	params "github.com/cosmos/cosmos-sdk/x/params/types"
+	staking "github.com/cosmos/cosmos-sdk/x/staking/types"
+	upgrade "github.com/cosmos/cosmos-sdk/x/upgrade/types"
+	"github.com/stretchr/testify/require"
+
+	cdp "github.com/kava-labs/kava/x/cdp/types"
+	committee "github.com/kava-labs/kava/x/committee/types"
+	earn "github.com/kava-labs/kava/x/earn/types"
+	hard "github.com/kava-labs/kava/x/hard/types"
+	incentive "github.com/kava-labs/kava/x/incentive/types"
+	kavadist "github.com/kava-labs/kava/x/kavadist/types"
+	liquid "github.com/kava-labs/kava/x/liquid/types"
+	router "github.com/kava-labs/kava/x/router/types"
+	savings "github.com/kava-labs/kava/x/savings/types"
+	swap "github.com/kava-labs/kava/x/swap/types"
+)
+
+// Run the same signed transactions against fresh and migrated state.
+// Open positions before migration, then reopen the database to test exits.
+func TestV029ProtocolFlows(t *testing.T) {
+	for _, mode := range []string{"fresh", "upgrade"} {
+		t.Run(mode, func(t *testing.T) {
+			migrate := mode == "upgrade"
+			genesis := internalTestnetGenesis(t)
+			home := t.TempDir()
+			config := MakeEncodingConfig()
+			withApp := func(run func(*App)) {
+				t.Helper()
+				db, err := dbm.NewGoLevelDB("application", home)
+				require.NoError(t, err)
+				defer func() { require.NoError(t, db.Close()) }()
+				app := NewApp(log.NewNopLogger(), db, home, nil, config, DefaultOptions, baseapp.SetChainID(genesis.ChainID))
+				defer func() { require.NoError(t, app.Close()) }()
+				run(app)
+			}
+
+			var header tmproto.Header
+			var votes []abci.VoteInfo
+			nextBlock := func(app *App) sdk.Context {
+				t.Helper()
+				require.Equal(t, header.Height, app.LastBlockHeight())
+				header.Height++
+				header.Time = header.Time.Add(6 * time.Second)
+				app.BeginBlock(abci.RequestBeginBlock{Header: header, LastCommitInfo: abci.CommitInfo{Votes: votes}})
+				return app.NewContext(false, header)
+			}
+			var initialReserve sdk.Coins
+			reserve := func(app *App, ctx sdk.Context) sdk.Coins {
+				addr := app.accountKeeper.GetModuleAddress(kavadist.KavaDistMacc)
+				return app.bankKeeper.GetAllBalances(ctx, addr)
+			}
+			commit := func(app *App) {
+				t.Helper()
+				app.EndBlock(abci.RequestEndBlock{Height: header.Height})
+				app.Commit()
+				ctx := app.NewContext(true, header)
+				requireRetiredIncentive(t, app, ctx)
+				require.Equal(t, initialReserve, reserve(app, ctx))
+			}
+
+			key := secp256k1.GenPrivKeyFromSecret([]byte("protocol test"))
+			user := protocolUser{
+				key: key, addr: sdk.AccAddress(key.PubKey().Address()), txConfig: config.TxConfig,
+				deadline: genesis.GenesisTime.Add(time.Hour).Unix(), fee: sdk.NewInt64Coin("ukava", 100_000),
+			}
+			withApp(func(app *App) {
+				header, votes = initInternalTestnet(t, app, genesis)
+				ctx := nextBlock(app)
+				initialReserve = reserve(app, ctx)
+				val, found := app.stakingKeeper.GetValidatorByConsAddr(ctx, header.ProposerAddress)
+				require.True(t, found)
+				user.validator = val.GetOperator()
+				user.enter(t, app, ctx)
+				requireRetiredIncentive(t, app, ctx)
+				if migrate {
+					versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
+					versions[incentive.ModuleName], versions[committee.ModuleName] = 1, 2
+					app.upgradeKeeper.SetModuleVersionMap(ctx, versions)
+					ctx.KVStore(app.keys[incentive.StoreKey]).Set([]byte{1, 2}, []byte("claim"))
+					ctx.KVStore(app.keys[params.StoreKey]).Set([]byte("incentive/ClaimEnd"), []byte("deadline"))
+					plan := upgrade.Plan{Name: t.Name(), Height: header.Height + 1}
+					require.NoError(t, app.upgradeKeeper.ScheduleUpgrade(ctx, plan))
+					calls := registerRehearsalUpgrade(app, plan.Name)
+					defer func() { require.Equal(t, 1, *calls) }()
+				}
+				app.EndBlock(abci.RequestEndBlock{Height: header.Height})
+				app.Commit()
+
+				ctx = nextBlock(app)
+				requireRetiredIncentive(t, app, ctx)
+				user.modify(t, app, ctx)
+				commit(app)
+			})
+
+			withApp(func(app *App) {
+				if migrate {
+					calls := registerRehearsalUpgrade(app, t.Name())
+					defer func() { require.Zero(t, *calls) }()
+				}
+				ctx := nextBlock(app)
+				info, found := app.slashingKeeper.GetValidatorSigningInfo(ctx, header.ProposerAddress)
+				require.True(t, found)
+				require.Equal(t, header.Height-genesis.InitialHeight, info.IndexOffset)
+				user.exit(t, app, ctx)
+				user.liquidate(t, app, ctx)
+				commit(app)
+			})
+		})
+	}
+}
+
+type protocolUser struct {
+	addr      sdk.AccAddress
+	validator sdk.ValAddress
+	key       *secp256k1.PrivKey
+	txConfig  client.TxConfig
+	fee       sdk.Coin
+	deadline  int64
+}
+
+func (u protocolUser) deliver(t *testing.T, app *App, ctx sdk.Context, msgs ...sdk.Msg) {
+	t.Helper()
+	acc := app.accountKeeper.GetAccount(ctx, u.addr)
+	rng := rand.New(rand.NewSource(1)) //nolint:gosec // The SDK uses this to generate a repeatable test memo.
+	tx, err := sims.GenSignedMockTx(rng, u.txConfig, msgs, sdk.NewCoins(u.fee), 8_000_000, ctx.ChainID(),
+		[]uint64{acc.GetAccountNumber()}, []uint64{acc.GetSequence()}, u.key)
+	require.NoError(t, err)
+	bz, err := u.txConfig.TxEncoder()(tx)
+	require.NoError(t, err)
+	result := app.DeliverTx(abci.RequestDeliverTx{Tx: bz})
+	require.Zero(t, result.Code, result.Log)
+}
+
+func ukava(n int64) sdk.Coin { return sdk.NewInt64Coin("ukava", n) }
+func usdx(n int64) sdk.Coin  { return sdk.NewInt64Coin("usdx", n) }
+func bnb(n int64) sdk.Coin   { return sdk.NewInt64Coin("bnb", n) }
+
+func (u protocolUser) enter(t *testing.T, app *App, ctx sdk.Context) {
+	funds := sdk.NewCoins(bnb(110_000_000), ukava(500_000_000), usdx(100_000_000))
+	require.NoError(t, TestApp{App: *app}.FundAccount(ctx, u.addr, funds))
+	create := cdp.NewMsgCreateCDP(u.addr, bnb(100_000_000), usdx(20_000_000), "bnb-a")
+	deposit := hard.NewMsgDeposit(u.addr, sdk.NewCoins(ukava(100_000_000)))
+	borrow := hard.NewMsgBorrow(u.addr, sdk.NewCoins(ukava(20_000_000)))
+	save := savings.NewMsgDeposit(u.addr, sdk.NewCoins(usdx(4_000_000)))
+	u.deliver(t, app, ctx, &create, &deposit, &borrow, &save,
+		swap.NewMsgDeposit(u.addr.String(), bnb(10_000_000), usdx(10_000_000), sdk.ZeroDec(), u.deadline),
+		earn.NewMsgDeposit(u.addr.String(), usdx(5_000_000), earn.STRATEGY_TYPE_HARD),
+		earn.NewMsgDeposit(u.addr.String(), ukava(5_000_000), earn.STRATEGY_TYPE_SAVINGS),
+		staking.NewMsgDelegate(u.addr, u.validator, ukava(50_000_000)),
+		router.NewMsgDelegateMintDeposit(u.addr, u.validator, ukava(10_000_000)))
+}
+
+func (u protocolUser) modify(t *testing.T, app *App, ctx sdk.Context) {
+	bkava := app.liquidKeeper.GetLiquidStakingTokenDenom(u.validator)
+	for _, amount := range []sdk.Coin{usdx(5_000_000), ukava(5_000_000), sdk.NewInt64Coin(bkava, 10_000_000)} {
+		value, err := app.earnKeeper.GetVaultAccountValue(ctx, amount.Denom, u.addr)
+		require.NoError(t, err)
+		require.Equal(t, amount, value)
+	}
+	draw := cdp.NewMsgDrawDebt(u.addr, "bnb-a", usdx(1_000_000))
+	repay := hard.NewMsgRepay(u.addr, u.addr, sdk.NewCoins(ukava(21_000_000)))
+	u.deliver(t, app, ctx, &draw, &repay,
+		swap.NewMsgSwapExactForTokens(u.addr.String(), usdx(100_000), bnb(99_000), sdk.MustNewDecFromStr("0.01"), u.deadline))
+	_, found := app.hardKeeper.GetBorrow(ctx, u.addr)
+	require.False(t, found)
+}
+
+// Calculate the ordinary distribution payout independently of the message path.
+func (u protocolUser) afterRewards(t *testing.T, app *App, ctx sdk.Context, addr sdk.AccAddress) sdk.Coins {
+	t.Helper()
+	ref, _ := ctx.CacheContext()
+	rewards, err := app.distrKeeper.WithdrawDelegationRewards(ref, addr, u.validator)
+	require.NoError(t, err)
+	require.True(t, rewards.AmountOf("ukava").IsPositive())
+	return app.bankKeeper.GetAllBalances(ctx, addr).Add(rewards...)
+}
+
+func (u protocolUser) exit(t *testing.T, app *App, ctx sdk.Context) {
+	// Delegation changes also settle rewards, so withdraw before the Router exit.
+	wantUser := u.afterRewards(t, app, ctx, u.addr)
+	u.deliver(t, app, ctx, distr.NewMsgWithdrawDelegatorReward(u.addr, u.validator))
+	require.Equal(t, wantUser, app.bankKeeper.GetAllBalances(ctx, u.addr).Add(u.fee))
+
+	// Liquid is the bKAVA delegator. Undelegation pays its staking rewards to
+	// the module account while returning the user's full principal to unbonding.
+	liquidAddr := app.accountKeeper.GetModuleAddress(liquid.ModuleAccountName)
+	wantLiquid := u.afterRewards(t, app, ctx, liquidAddr)
+	shares, found := app.swapKeeper.GetDepositorSharesAmount(ctx, u.addr, swap.PoolID("bnb", "usdx"))
+	require.True(t, found)
+	withdraw := hard.NewMsgWithdraw(u.addr, sdk.NewCoins(ukava(110_000_000)))
+	unsave := savings.NewMsgWithdraw(u.addr, sdk.NewCoins(usdx(4_000_000)))
+	repay := cdp.NewMsgRepayDebt(u.addr, "bnb-a", usdx(22_000_000))
+	u.deliver(t, app, ctx, &withdraw, &unsave, &repay,
+		swap.NewMsgWithdraw(u.addr.String(), shares, bnb(1), usdx(1), u.deadline),
+		earn.NewMsgWithdraw(u.addr.String(), usdx(5_000_000), earn.STRATEGY_TYPE_HARD),
+		earn.NewMsgWithdraw(u.addr.String(), ukava(5_000_000), earn.STRATEGY_TYPE_SAVINGS),
+		router.NewMsgWithdrawBurnUndelegate(u.addr, u.validator, ukava(10_000_000)))
+	require.Equal(t, wantLiquid, app.bankKeeper.GetAllBalances(ctx, liquidAddr))
+	_, found = app.hardKeeper.GetDeposit(ctx, u.addr)
+	require.False(t, found)
+	_, found = app.savingsKeeper.GetDeposit(ctx, u.addr)
+	require.False(t, found)
+	_, found = app.earnKeeper.GetVaultAccountShares(ctx, u.addr)
+	require.False(t, found)
+	_, found = app.swapKeeper.GetPool(ctx, swap.PoolID("bnb", "usdx"))
+	require.False(t, found)
+	require.Equal(t, bnb(110_000_000), app.bankKeeper.GetBalance(ctx, u.addr, "bnb"))
+	require.Equal(t, usdx(100_000_000), app.bankKeeper.GetBalance(ctx, u.addr, "usdx"))
+	unbonding, found := app.stakingKeeper.GetUnbondingDelegation(ctx, u.addr, u.validator)
+	require.True(t, found)
+	require.Len(t, unbonding.Entries, 1)
+	require.Equal(t, ukava(10_000_000).Amount, unbonding.Entries[0].Balance)
+	require.True(t, app.bankKeeper.GetSupply(ctx, app.liquidKeeper.GetLiquidStakingTokenDenom(u.validator)).IsZero())
+	delegation, found := app.stakingKeeper.GetDelegation(ctx, u.addr, u.validator)
+	require.True(t, found)
+	require.Equal(t, sdk.NewDec(50_000_000), delegation.Shares)
+}
+
+func (u protocolUser) liquidate(t *testing.T, app *App, ctx sdk.Context) {
+	// Create a second CDP and drop its liquidation price to force an auction.
+	create := cdp.NewMsgCreateCDP(u.addr, bnb(100_000_000), usdx(20_000_000), "bnb-a")
+	u.deliver(t, app, ctx, &create)
+	market, found := app.pricefeedKeeper.GetMarket(ctx, "bnb:usd:30")
+	require.True(t, found)
+	require.NotEmpty(t, market.Oracles)
+	expires := ctx.BlockTime().Add(time.Hour)
+	_, err := app.pricefeedKeeper.SetPrice(ctx, market.Oracles[0], market.MarketID, sdk.OneDec(), expires)
+	require.NoError(t, err)
+	require.NoError(t, app.pricefeedKeeper.SetCurrentPrices(ctx, market.MarketID))
+	liquidate := cdp.NewMsgLiquidate(u.addr, u.addr, "bnb-a")
+	u.deliver(t, app, ctx, &liquidate)
+	_, found = app.cdpKeeper.GetCdpByOwnerAndCollateralType(ctx, u.addr, "bnb-a")
+	require.False(t, found)
+	auctions := app.auctionKeeper.GetAllAuctions(ctx)
+	require.Len(t, auctions, 1)
+	require.Equal(t, bnb(99_000_000), auctions[0].GetLot())
+}

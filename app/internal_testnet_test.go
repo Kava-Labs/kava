@@ -14,29 +14,20 @@ import (
 	"github.com/stretchr/testify/require"
 
 	community "github.com/kava-labs/kava/x/community/types"
+	incentive "github.com/kava-labs/kava/x/incentive/types"
 	kavadist "github.com/kava-labs/kava/x/kavadist/types"
 )
 
-// validate-genesis alone cannot tell us whether the signed validator
-// transactions execute or Community actually has coins to pay the next block.
-func TestInternalTestnetStaking(t *testing.T) {
+func internalTestnetGenesis(t *testing.T) *cmt.GenesisDoc {
+	t.Helper()
 	SetSDKConfig()
 	genesis, err := cmt.GenesisDocFromFile("../ci/env/kava-internal-testnet/genesis.json")
 	require.NoError(t, err)
-	app := NewApp(log.NewNopLogger(), dbm.NewMemDB(), t.TempDir(), nil,
-		MakeEncodingConfig(), DefaultOptions, baseapp.SetChainID(genesis.ChainID))
-	defer func() { require.NoError(t, app.Close()) }()
+	return genesis
+}
 
-	// Check the fixture itself before the SDK has a chance to skip absent
-	// modules or the app fills in an empty KavaDist genesis.
-	var state GenesisState
-	require.NoError(t, json.Unmarshal(genesis.AppState, &state))
-	require.JSONEq(t, "{}", string(state[kavadist.ModuleName]))
-	var pool community.GenesisState
-	require.NoError(t, app.appCodec.UnmarshalJSON(state[community.ModuleName], &pool))
-	require.Equal(t, "317097.919837645865043125", pool.Params.StakingRewardsPerSecond.String())
-	require.Equal(t, community.DefaultStakingRewardsState(), pool.StakingRewardsState)
-
+func initInternalTestnet(t *testing.T, app *App, genesis *cmt.GenesisDoc) (tmproto.Header, []abci.VoteInfo) {
+	t.Helper()
 	params := genesis.ConsensusParams.ToProto()
 	result := app.InitChain(abci.RequestInitChain{
 		ChainId:         genesis.ChainID,
@@ -59,6 +50,33 @@ func TestInternalTestnetStaking(t *testing.T) {
 	app.EndBlock(abci.RequestEndBlock{Height: header.Height})
 	app.Commit()
 
+	votes := make([]abci.VoteInfo, 0, len(vals))
+	for _, val := range vals {
+		votes = append(votes, abci.VoteInfo{Validator: cmt.TM2PB.Validator(val), SignedLastBlock: true})
+	}
+	return header, votes
+}
+
+// validate-genesis alone cannot tell us whether the signed validator
+// transactions execute or Community actually has coins to pay the next block.
+func TestInternalTestnetStaking(t *testing.T) {
+	genesis := internalTestnetGenesis(t)
+	app := NewApp(log.NewNopLogger(), dbm.NewMemDB(), t.TempDir(), nil,
+		MakeEncodingConfig(), DefaultOptions, baseapp.SetChainID(genesis.ChainID))
+	defer func() { require.NoError(t, app.Close()) }()
+
+	// Check the fixture itself before the SDK has a chance to skip absent
+	// modules or the app fills in an empty KavaDist genesis.
+	var state GenesisState
+	require.NoError(t, json.Unmarshal(genesis.AppState, &state))
+	require.JSONEq(t, "{}", string(state[kavadist.ModuleName]))
+	require.JSONEq(t, "{}", string(state[incentive.ModuleName]))
+	var pool community.GenesisState
+	require.NoError(t, app.appCodec.UnmarshalJSON(state[community.ModuleName], &pool))
+	require.Equal(t, "317097.919837645865043125", pool.Params.StakingRewardsPerSecond.String())
+	require.Equal(t, community.DefaultStakingRewardsState(), pool.StakingRewardsState)
+
+	header, votes := initInternalTestnet(t, app, genesis)
 	// Both reserves come from the same 100 million KAVA testnet allocation.
 	ctx := app.NewContext(true, header)
 	reserve := func(module string) int64 {
@@ -68,10 +86,6 @@ func TestInternalTestnetStaking(t *testing.T) {
 	require.Equal(t, int64(46_464_804_375_656), reserve(community.ModuleAccountName))
 	require.Equal(t, int64(53_535_195_624_344), reserve(kavadist.KavaDistMacc))
 
-	votes := make([]abci.VoteInfo, 0, len(vals))
-	for _, val := range vals {
-		votes = append(votes, abci.VoteInfo{Validator: cmt.TM2PB.Validator(val), SignedLastBlock: true})
-	}
 	checkPayout := func(blockTime time.Time, amount string) {
 		t.Helper()
 		header.Height++

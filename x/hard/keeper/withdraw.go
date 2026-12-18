@@ -9,7 +9,6 @@ import (
 
 // Withdraw returns some or all of a deposit back to original depositor
 func (k Keeper) Withdraw(ctx sdk.Context, depositor sdk.AccAddress, coins sdk.Coins) error {
-	// Call incentive hooks
 	existingDeposit, found := k.GetDeposit(ctx, depositor)
 	if !found {
 		return errorsmod.Wrapf(types.ErrDepositNotFound, "no deposit found for %s", depositor)
@@ -76,7 +75,6 @@ func (k Keeper) Withdraw(ctx sdk.Context, depositor sdk.AccAddress, coins sdk.Co
 		return err
 	}
 
-	// Call incentive hook
 	k.AfterDepositModified(ctx, deposit)
 
 	ctx.EventManager().EmitEvent(

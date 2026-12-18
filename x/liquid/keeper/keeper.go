@@ -14,10 +14,9 @@ import (
 type Keeper struct {
 	cdc codec.Codec
 
-	accountKeeper      types.AccountKeeper
-	bankKeeper         types.BankKeeper
-	stakingKeeper      types.StakingKeeper
-	distributionKeeper types.DistributionKeeper
+	accountKeeper types.AccountKeeper
+	bankKeeper    types.BankKeeper
+	stakingKeeper types.StakingKeeper
 
 	derivativeDenom string
 }
@@ -25,27 +24,26 @@ type Keeper struct {
 // NewKeeper returns a new keeper for the liquid module.
 func NewKeeper(
 	cdc codec.Codec,
-	ak types.AccountKeeper, bk types.BankKeeper, sk types.StakingKeeper, dk types.DistributionKeeper,
+	ak types.AccountKeeper, bk types.BankKeeper, sk types.StakingKeeper,
 	derivativeDenom string,
 ) Keeper {
 
 	return Keeper{
-		cdc:                cdc,
-		accountKeeper:      ak,
-		bankKeeper:         bk,
-		stakingKeeper:      sk,
-		distributionKeeper: dk,
-		derivativeDenom:    derivativeDenom,
+		cdc:             cdc,
+		accountKeeper:   ak,
+		bankKeeper:      bk,
+		stakingKeeper:   sk,
+		derivativeDenom: derivativeDenom,
 	}
 }
 
 // NewDefaultKeeper returns a new keeper for the liquid module with default values.
 func NewDefaultKeeper(
 	cdc codec.Codec,
-	ak types.AccountKeeper, bk types.BankKeeper, sk types.StakingKeeper, dk types.DistributionKeeper,
+	ak types.AccountKeeper, bk types.BankKeeper, sk types.StakingKeeper,
 ) Keeper {
 
-	return NewKeeper(cdc, ak, bk, sk, dk, types.DefaultDerivativeDenom)
+	return NewKeeper(cdc, ak, bk, sk, types.DefaultDerivativeDenom)
 }
 
 // Logger returns a module-specific logger.

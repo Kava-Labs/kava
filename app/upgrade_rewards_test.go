@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -10,15 +11,18 @@ import (
 	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	vesting "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	bank "github.com/cosmos/cosmos-sdk/x/bank/types"
 	mint "github.com/cosmos/cosmos-sdk/x/mint/types"
 	params "github.com/cosmos/cosmos-sdk/x/params/types"
 	proposal "github.com/cosmos/cosmos-sdk/x/params/types/proposal"
 	upgrade "github.com/cosmos/cosmos-sdk/x/upgrade/types"
+	evm "github.com/evmos/ethermint/x/evm/types"
 	"github.com/stretchr/testify/require"
 
 	committee "github.com/kava-labs/kava/x/committee/types"
 	community "github.com/kava-labs/kava/x/community/types"
+	incentive "github.com/kava-labs/kava/x/incentive/types"
 	kavadist "github.com/kava-labs/kava/x/kavadist/types"
 )
 
@@ -47,6 +51,17 @@ func expectRewardBlock(t *testing.T, app *App, before sdk.Context) func(sdk.Cont
 	wantDist, wantFund := bk.GetAllBalances(before, dist), bk.GetAllBalances(before, fund)
 	wantMint, wantTax := app.mintKeeper.GetParams(before), app.distrKeeper.GetCommunityTax(before)
 
+	// Preserve the order and full signing schema of every unrelated EIP-712 message.
+	wantEVM := app.evmKeeper.GetParams(before)
+	allowed := wantEVM.EIP712AllowedMsgs
+	wantEVM.EIP712AllowedMsgs = nil
+	retired := incentive.ClaimMsgTypeURLs()
+	for _, msg := range allowed {
+		if !slices.Contains(retired, msg.MsgTypeUrl) {
+			wantEVM.EIP712AllowedMsgs = append(wantEVM.EIP712AllowedMsgs, msg)
+		}
+	}
+
 	return func(ctx sdk.Context, events []abci.Event) {
 		t.Helper()
 		actual, found := ck.GetParams(ctx)
@@ -63,6 +78,8 @@ func expectRewardBlock(t *testing.T, app *App, before sdk.Context) func(sdk.Cont
 		require.Equal(t, wantTax, app.distrKeeper.GetCommunityTax(ctx))
 		require.Equal(t, wantMint, app.mintKeeper.GetParams(ctx))
 		requireRetiredKavaDist(t, app, ctx)
+		requireRetiredIncentive(t, app, ctx)
+		require.Equal(t, wantEVM, app.evmKeeper.GetParams(ctx))
 
 		paid, transferred := rewardEvents(t, app, events)
 		var expected []string
@@ -90,7 +107,8 @@ func rewardEvents(t *testing.T, app *App, events []abci.Event) (paid, transferre
 			return a.Value
 		}
 		switch e.Type {
-		case kavadist.ModuleName, "inflation_stop":
+		case kavadist.ModuleName, "inflation_stop", incentive.ModuleName, "claim_reward",
+			"new_reward_period", "new_claim_period", "claim_period_expiry":
 			t.Fatalf("unexpected retired event %s", e.Type)
 		case community.EventTypeStakingRewardsPaid:
 			paid = append(paid, attr(community.AttributeKeyStakingRewardAmount))
@@ -109,13 +127,29 @@ func requireRetiredKavaDist(t *testing.T, app *App, ctx sdk.Context) {
 	addr := app.accountKeeper.GetModuleAddress(kavadist.KavaDistMacc)
 	acc := app.accountKeeper.GetAccount(ctx, addr).(authtypes.ModuleAccountI)
 	require.False(t, acc.HasPermission(authtypes.Minter))
-	_, found := app.paramsKeeper.GetSubspace(kavadist.ModuleName)
+	requireRetiredSubspace(t, app, ctx, kavadist.ModuleName)
+}
+
+func requireRetiredIncentive(t *testing.T, app *App, ctx sdk.Context) {
+	t.Helper()
+	requireRetiredSubspace(t, app, ctx, incentive.ModuleName)
+	versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
+	require.Equal(t, uint64(2), versions[incentive.ModuleName])
+	params := app.evmKeeper.GetParams(ctx)
+	for _, url := range incentive.ClaimMsgTypeURLs() {
+		require.Nil(t, params.EIP712AllowedMsgFromMsgType(url), "stale EIP-712 authorization for %s", url)
+	}
+}
+
+func requireRetiredSubspace(t *testing.T, app *App, ctx sdk.Context, name string) {
+	t.Helper()
+	_, found := app.paramsKeeper.GetSubspace(name)
 	require.False(t, found)
 	for _, com := range app.committeeKeeper.GetCommittees(ctx) {
 		for _, permission := range com.GetPermissions() {
 			if p, ok := permission.(*committee.ParamsChangePermission); ok {
 				for _, change := range p.AllowedParamsChanges {
-					require.NotEqual(t, kavadist.ModuleName, change.Subspace)
+					require.NotEqual(t, name, change.Subspace)
 				}
 			}
 		}
@@ -124,13 +158,13 @@ func requireRetiredKavaDist(t *testing.T, app *App, ctx sdk.Context) {
 		name   string
 		prefix []byte
 	}{
-		{kavadist.StoreKey, nil},
-		{params.StoreKey, []byte(kavadist.ModuleName + "/")},
+		{name, nil},
+		{params.StoreKey, []byte(name + "/")},
 	} {
 		iter := sdk.KVStorePrefixIterator(ctx.KVStore(app.keys[store.name]), store.prefix)
 		hasKeys := iter.Valid()
 		require.NoError(t, iter.Close())
-		require.False(t, hasKeys, "stale KavaDist keys in %s", store.name)
+		require.False(t, hasKeys, "stale %s keys in %s", name, store.name)
 	}
 }
 
@@ -141,7 +175,12 @@ func TestV029RewardRetirement(t *testing.T) {
 	m := mint.DefaultGenesisState()
 	m.Minter.Inflation = sdk.ZeroDec()
 	m.Params.InflationMin, m.Params.InflationMax = sdk.ZeroDec(), sdk.ZeroDec()
-	testApp.InitializeFromGenesisStatesWithTime(start, GenesisState{mint.ModuleName: app.appCodec.MustMarshalJSON(m)})
+	owner := sdk.AccAddress("vesting reward owner")
+	vested := sdk.NewCoins(sdk.NewInt64Coin("hard", 10))
+	auth := NewAuthBankGenesisBuilder().WithSimplePeriodicVestingAccount(owner, vested,
+		vesting.Periods{{Length: 60, Amount: vested}}, start.Unix())
+	testApp.InitializeFromGenesisStatesWithTime(start, auth.BuildMarshalled(app.appCodec),
+		GenesisState{mint.ModuleName: app.appCodec.MustMarshalJSON(m)})
 	header := tmproto.Header{ChainID: TestChainId, Height: 2, Time: start}
 	ctx := app.NewContext(false, header)
 	plan := upgrade.Plan{Name: t.Name(), Height: header.Height + 1}
@@ -161,7 +200,29 @@ func TestV029RewardRetirement(t *testing.T) {
 	app.accountKeeper.SetModuleAccount(ctx, acc)
 	ctx.KVStore(app.keys[params.StoreKey]).Set([]byte("kavadist/Active"), []byte("true"))
 	ctx.KVStore(app.keys[kavadist.StoreKey]).Set([]byte{1, 1}, sdk.FormatTimeBytes(start))
+
+	// v0.28.2 HardLiquidityProviderClaim for the vesting owner, worth 9hard.
+	// The claim deadline and supply schedule are both still open at upgrade.
+	claim, err := hex.DecodeString("0a210a1476657374696e6720726577617264206f776e657212090a0468617264120139")
+	require.NoError(t, err)
+	ctx.KVStore(app.keys[incentive.StoreKey]).Set(append([]byte{0x04}, owner...), claim)
+	old := ctx.KVStore(app.keys[params.StoreKey])
+	old.Set([]byte("incentive/ClaimEnd"), []byte(`"2030-01-01T00:00:00Z"`))
+	old.Set([]byte("incentive/HardSupplyRewardPeriods"), []byte(
+		`[{"active":true,"collateral_type":"ukava","start":"2025-06-15T15:06:40Z","end":"2030-01-01T00:00:00Z",`+
+			`"rewards_per_second":[{"denom":"hard","amount":"1"}]}]`))
+
+	evmParams := app.evmKeeper.GetParams(ctx)
+	first := evm.EIP712AllowedMsg{MsgTypeUrl: "/cosmos.bank.v1beta1.MsgSend"}
+	last := evm.EIP712AllowedMsg{MsgTypeUrl: "/cosmos.staking.v1beta1.MsgDelegate"}
+	evmParams.EIP712AllowedMsgs = []evm.EIP712AllowedMsg{first}
+	for _, url := range incentive.ClaimMsgTypeURLs() {
+		evmParams.EIP712AllowedMsgs = append(evmParams.EIP712AllowedMsgs, evm.EIP712AllowedMsg{MsgTypeUrl: url})
+	}
+	evmParams.EIP712AllowedMsgs = append(evmParams.EIP712AllowedMsgs, last)
+	require.NoError(t, app.evmKeeper.SetParams(ctx, evmParams))
 	versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
+	versions[incentive.ModuleName] = 1
 	versions[community.ModuleName], versions[kavadist.ModuleName], versions[committee.ModuleName] = 2, 1, 1
 	app.upgradeKeeper.SetModuleVersionMap(ctx, versions)
 
@@ -172,6 +233,7 @@ func TestV029RewardRetirement(t *testing.T) {
 		{Subspace: kavadist.ModuleName, Key: key},
 		{Subspace: "auction", Key: key},
 		{Subspace: kavadist.ModuleName, Key: "Periods"},
+		{Subspace: incentive.ModuleName, Key: "ClaimEnd"},
 	}}
 	retired := &committee.ParamsChangePermission{AllowedParamsChanges: grant.AllowedParamsChanges[:1]}
 	com := committee.MustNewMemberCommittee(1, "test", []sdk.AccAddress{voter},
@@ -183,6 +245,11 @@ func TestV029RewardRetirement(t *testing.T) {
 	})
 	app.committeeKeeper.SetProposal(ctx, committee.MustNewProposal(change, 1, com.ID, start.Add(time.Hour)))
 	app.committeeKeeper.SetVote(ctx, committee.NewVote(1, voter, committee.VOTE_TYPE_YES))
+	extend := proposal.NewParameterChangeProposal("Extend", "Extend the claim period", []proposal.ParamChange{
+		proposal.NewParamChange(incentive.ModuleName, "ClaimEnd", `"2031-01-01T00:00:00Z"`),
+	})
+	app.committeeKeeper.SetProposal(ctx, committee.MustNewProposal(extend, 2, com.ID, start.Add(time.Hour)))
+	app.committeeKeeper.SetVote(ctx, committee.NewVote(2, voter, committee.VOTE_TYPE_YES))
 	require.NoError(t, app.upgradeKeeper.ScheduleUpgrade(ctx, plan))
 	app.EndBlock(abci.RequestEndBlock{Height: header.Height})
 	app.Commit()
@@ -198,6 +265,10 @@ func TestV029RewardRetirement(t *testing.T) {
 	require.Equal(t, 1, *calls)
 	check(ctx, events)
 	require.Equal(t, app.mm.GetVersionMap(), app.upgradeKeeper.GetModuleVersionMap(ctx))
+	require.Equal(t, []evm.EIP712AllowedMsg{first, last}, app.evmKeeper.GetParams(ctx).EIP712AllowedMsgs)
+	require.Equal(t, vested, app.bankKeeper.GetAllBalances(ctx, owner))
+	require.Equal(t, vested, app.bankKeeper.LockedCoins(ctx, owner))
+	require.Empty(t, app.bankKeeper.LockedCoins(ctx.WithBlockTime(start.Add(time.Minute)), owner))
 	require.Equal(t, "97ukava", app.communityKeeper.GetModuleAccountBalance(ctx).String())
 	require.Equal(t, "0.250000000000000000", app.communityKeeper.GetStakingRewardsState(ctx).LastTruncationError.String())
 	got, ok := app.committeeKeeper.GetCommittee(ctx, com.ID)
@@ -206,8 +277,10 @@ func TestV029RewardRetirement(t *testing.T) {
 		&committee.ParamsChangePermission{AllowedParamsChanges: grant.AllowedParamsChanges[1:2]},
 		&committee.TextPermission{},
 	}, got.GetPermissions())
-	_, pending := app.committeeKeeper.GetProposal(ctx, 1)
-	require.False(t, pending)
+	for _, id := range []uint64{1, 2} {
+		_, pending := app.committeeKeeper.GetProposal(ctx, id)
+		require.False(t, pending)
+	}
 	var outcomes []string
 	for _, e := range events {
 		if e.Type == committee.EventTypeProposalClose {
@@ -215,8 +288,10 @@ func TestV029RewardRetirement(t *testing.T) {
 			outcomes = append(outcomes, outcome.Value)
 		}
 	}
-	require.Equal(t, []string{committee.Invalid.String()}, outcomes)
+	require.Equal(t, []string{committee.Invalid.String(), committee.Invalid.String()}, outcomes)
 	handleChange := app.govKeeper.LegacyRouter().GetRoute(change.ProposalRoute())
 	require.ErrorIs(t, handleChange(ctx, change), proposal.ErrUnknownSubspace)
 	require.Error(t, app.committeeKeeper.ValidatePubProposal(ctx, change))
+	require.ErrorIs(t, handleChange(ctx, extend), proposal.ErrUnknownSubspace)
+	require.Error(t, app.committeeKeeper.ValidatePubProposal(ctx, extend))
 }

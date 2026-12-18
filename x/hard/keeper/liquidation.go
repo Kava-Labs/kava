@@ -29,7 +29,6 @@ func (k Keeper) AttemptKeeperLiquidation(ctx sdk.Context, keeper sdk.AccAddress,
 		return types.ErrBorrowNotFound
 	}
 
-	// Call incentive hooks
 	k.BeforeDepositModified(ctx, deposit)
 	k.BeforeBorrowModified(ctx, borrow)
 

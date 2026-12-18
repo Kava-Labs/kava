@@ -4,14 +4,9 @@
 package types
 
 import (
-	context "context"
 	fmt "fmt"
 	_ "github.com/cosmos/gogoproto/gogoproto"
-	grpc1 "github.com/cosmos/gogoproto/grpc"
 	proto "github.com/cosmos/gogoproto/proto"
-	grpc "google.golang.org/grpc"
-	codes "google.golang.org/grpc/codes"
-	status "google.golang.org/grpc/status"
 	io "io"
 	math "math"
 	math_bits "math/bits"
@@ -28,8 +23,7 @@ var _ = math.Inf
 // proto package needs to be updated.
 const _ = proto.GoGoProtoPackageIsVersion3 // please upgrade the proto package
 
-// Selection is a pair of denom and multiplier name. It holds the choice of multiplier a user makes when they claim a
-// denom.
+// Selection records the denomination and multiplier chosen in a historical claim.
 type Selection struct {
 	Denom          string `protobuf:"bytes,1,opt,name=denom,proto3" json:"denom,omitempty"`
 	MultiplierName string `protobuf:"bytes,2,opt,name=multiplier_name,json=multiplierName,proto3" json:"multiplier_name,omitempty"`
@@ -68,7 +62,7 @@ func (m *Selection) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_Selection proto.InternalMessageInfo
 
-// MsgClaimUSDXMintingReward message type used to claim USDX minting rewards
+// MsgClaimUSDXMintingReward decodes historical claims. New claims are disabled.
 type MsgClaimUSDXMintingReward struct {
 	Sender         string `protobuf:"bytes,1,opt,name=sender,proto3" json:"sender,omitempty"`
 	MultiplierName string `protobuf:"bytes,2,opt,name=multiplier_name,json=multiplierName,proto3" json:"multiplier_name,omitempty"`
@@ -107,7 +101,7 @@ func (m *MsgClaimUSDXMintingReward) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgClaimUSDXMintingReward proto.InternalMessageInfo
 
-// MsgClaimUSDXMintingRewardResponse defines the Msg/ClaimUSDXMintingReward response type.
+// MsgClaimUSDXMintingRewardResponse decodes historical transaction results.
 type MsgClaimUSDXMintingRewardResponse struct {
 }
 
@@ -144,7 +138,7 @@ func (m *MsgClaimUSDXMintingRewardResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgClaimUSDXMintingRewardResponse proto.InternalMessageInfo
 
-// MsgClaimHardReward message type used to claim Hard liquidity provider rewards
+// MsgClaimHardReward decodes historical claims. New claims are disabled.
 type MsgClaimHardReward struct {
 	Sender        string     `protobuf:"bytes,1,opt,name=sender,proto3" json:"sender,omitempty"`
 	DenomsToClaim Selections `protobuf:"bytes,2,rep,name=denoms_to_claim,json=denomsToClaim,proto3,castrepeated=Selections" json:"denoms_to_claim"`
@@ -183,7 +177,7 @@ func (m *MsgClaimHardReward) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgClaimHardReward proto.InternalMessageInfo
 
-// MsgClaimHardRewardResponse defines the Msg/ClaimHardReward response type.
+// MsgClaimHardRewardResponse decodes historical transaction results.
 type MsgClaimHardRewardResponse struct {
 }
 
@@ -220,7 +214,7 @@ func (m *MsgClaimHardRewardResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgClaimHardRewardResponse proto.InternalMessageInfo
 
-// MsgClaimDelegatorReward message type used to claim delegator rewards
+// MsgClaimDelegatorReward decodes historical claims. New claims are disabled.
 type MsgClaimDelegatorReward struct {
 	Sender        string     `protobuf:"bytes,1,opt,name=sender,proto3" json:"sender,omitempty"`
 	DenomsToClaim Selections `protobuf:"bytes,2,rep,name=denoms_to_claim,json=denomsToClaim,proto3,castrepeated=Selections" json:"denoms_to_claim"`
@@ -259,7 +253,7 @@ func (m *MsgClaimDelegatorReward) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgClaimDelegatorReward proto.InternalMessageInfo
 
-// MsgClaimDelegatorRewardResponse defines the Msg/ClaimDelegatorReward response type.
+// MsgClaimDelegatorRewardResponse decodes historical transaction results.
 type MsgClaimDelegatorRewardResponse struct {
 }
 
@@ -296,7 +290,7 @@ func (m *MsgClaimDelegatorRewardResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgClaimDelegatorRewardResponse proto.InternalMessageInfo
 
-// MsgClaimSwapReward message type used to claim delegator rewards
+// MsgClaimSwapReward decodes historical claims. New claims are disabled.
 type MsgClaimSwapReward struct {
 	Sender        string     `protobuf:"bytes,1,opt,name=sender,proto3" json:"sender,omitempty"`
 	DenomsToClaim Selections `protobuf:"bytes,2,rep,name=denoms_to_claim,json=denomsToClaim,proto3,castrepeated=Selections" json:"denoms_to_claim"`
@@ -335,7 +329,7 @@ func (m *MsgClaimSwapReward) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgClaimSwapReward proto.InternalMessageInfo
 
-// MsgClaimSwapRewardResponse defines the Msg/ClaimSwapReward response type.
+// MsgClaimSwapRewardResponse decodes historical transaction results.
 type MsgClaimSwapRewardResponse struct {
 }
 
@@ -372,7 +366,7 @@ func (m *MsgClaimSwapRewardResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgClaimSwapRewardResponse proto.InternalMessageInfo
 
-// MsgClaimSavingsReward message type used to claim savings rewards
+// MsgClaimSavingsReward decodes historical claims. New claims are disabled.
 type MsgClaimSavingsReward struct {
 	Sender        string     `protobuf:"bytes,1,opt,name=sender,proto3" json:"sender,omitempty"`
 	DenomsToClaim Selections `protobuf:"bytes,2,rep,name=denoms_to_claim,json=denomsToClaim,proto3,castrepeated=Selections" json:"denoms_to_claim"`
@@ -411,7 +405,7 @@ func (m *MsgClaimSavingsReward) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgClaimSavingsReward proto.InternalMessageInfo
 
-// MsgClaimSavingsRewardResponse defines the Msg/ClaimSavingsReward response type.
+// MsgClaimSavingsRewardResponse decodes historical transaction results.
 type MsgClaimSavingsRewardResponse struct {
 }
 
@@ -448,7 +442,7 @@ func (m *MsgClaimSavingsRewardResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgClaimSavingsRewardResponse proto.InternalMessageInfo
 
-// MsgClaimEarnReward message type used to claim earn rewards
+// MsgClaimEarnReward decodes historical claims. New claims are disabled.
 type MsgClaimEarnReward struct {
 	Sender        string     `protobuf:"bytes,1,opt,name=sender,proto3" json:"sender,omitempty"`
 	DenomsToClaim Selections `protobuf:"bytes,2,rep,name=denoms_to_claim,json=denomsToClaim,proto3,castrepeated=Selections" json:"denoms_to_claim"`
@@ -487,7 +481,7 @@ func (m *MsgClaimEarnReward) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgClaimEarnReward proto.InternalMessageInfo
 
-// MsgClaimEarnRewardResponse defines the Msg/ClaimEarnReward response type.
+// MsgClaimEarnRewardResponse decodes historical transaction results.
 type MsgClaimEarnRewardResponse struct {
 }
 
@@ -543,313 +537,34 @@ func init() {
 func init() { proto.RegisterFile("kava/incentive/v1beta1/tx.proto", fileDescriptor_b1cec058e3ff75d5) }
 
 var fileDescriptor_b1cec058e3ff75d5 = []byte{
-	// 525 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xcc, 0x95, 0x31, 0x6f, 0xd3, 0x40,
-	0x14, 0xc7, 0x7d, 0xad, 0x5a, 0xd1, 0x87, 0x20, 0xd2, 0x29, 0x84, 0x60, 0x81, 0xdd, 0x84, 0x81,
-	0x0a, 0x54, 0x5b, 0x09, 0x42, 0x08, 0xc6, 0xd2, 0x4a, 0x2c, 0x61, 0x48, 0x8a, 0x84, 0x90, 0x50,
-	0x74, 0x49, 0x0e, 0x73, 0xc2, 0xbe, 0x33, 0xbe, 0x6b, 0x5a, 0x98, 0x98, 0x10, 0x23, 0x0b, 0x12,
-	0x62, 0xea, 0xcc, 0x27, 0xe9, 0xd8, 0x91, 0x09, 0x50, 0x22, 0x21, 0x3e, 0x06, 0x8a, 0x93, 0xd8,
-	0x56, 0x6d, 0x63, 0xd2, 0x29, 0x9b, 0xed, 0xf7, 0x7f, 0xef, 0xfd, 0xfe, 0x4f, 0x7e, 0x77, 0x60,
-	0xbe, 0x26, 0x43, 0x62, 0x33, 0xde, 0xa7, 0x5c, 0xb1, 0x21, 0xb5, 0x87, 0x8d, 0x1e, 0x55, 0xa4,
-	0x61, 0xab, 0x23, 0xcb, 0x0f, 0x84, 0x12, 0xb8, 0x32, 0x11, 0x58, 0x91, 0xc0, 0x9a, 0x09, 0xf4,
-	0xb2, 0x23, 0x1c, 0x11, 0x4a, 0xec, 0xc9, 0xd3, 0x54, 0x5d, 0xdf, 0x87, 0x8d, 0x0e, 0x75, 0x69,
-	0x5f, 0x31, 0xc1, 0x71, 0x19, 0xd6, 0x06, 0x94, 0x0b, 0xaf, 0x8a, 0x36, 0xd1, 0xd6, 0x46, 0x7b,
-	0xfa, 0x82, 0x6f, 0x41, 0xc9, 0x3b, 0x70, 0x15, 0xf3, 0x5d, 0x46, 0x83, 0x2e, 0x27, 0x1e, 0xad,
-	0xae, 0x84, 0xf1, 0xcb, 0xf1, 0xe7, 0x27, 0xc4, 0xa3, 0x0f, 0x2f, 0x7c, 0x3c, 0x36, 0xb5, 0x3f,
-	0xc7, 0xa6, 0x56, 0x7f, 0x09, 0xd7, 0x5a, 0xd2, 0x79, 0xe4, 0x12, 0xe6, 0x3d, 0xed, 0xec, 0x3e,
-	0x6b, 0x31, 0xae, 0x18, 0x77, 0xda, 0xf4, 0x90, 0x04, 0x03, 0x5c, 0x81, 0x75, 0x49, 0xf9, 0x80,
-	0x06, 0xb3, 0x36, 0xb3, 0xb7, 0xf3, 0xf4, 0xb9, 0x09, 0xb5, 0xdc, 0x3e, 0x6d, 0x2a, 0x7d, 0xc1,
-	0x25, 0xad, 0x7f, 0x46, 0x80, 0xe7, 0xaa, 0xc7, 0x61, 0xe0, 0x9f, 0x18, 0x2f, 0xa0, 0x14, 0xfa,
-	0x96, 0x5d, 0x25, 0xba, 0xfd, 0x49, 0x52, 0x75, 0x65, 0x73, 0x75, 0xeb, 0x62, 0xb3, 0x66, 0x65,
-	0x4f, 0xd6, 0x8a, 0x06, 0xb8, 0x83, 0x4f, 0x7e, 0x98, 0xda, 0xb7, 0x9f, 0x26, 0x44, 0x9f, 0x64,
-	0xfb, 0xd2, 0xb4, 0xda, 0xbe, 0x08, 0x01, 0x12, 0xf0, 0xd7, 0x41, 0x4f, 0x63, 0x45, 0xd4, 0x5f,
-	0x11, 0x5c, 0x9d, 0x87, 0x77, 0xa9, 0x4b, 0x1d, 0xa2, 0x44, 0xb0, 0x2c, 0xe8, 0x35, 0x30, 0x73,
-	0xd8, 0x32, 0xa7, 0xde, 0x39, 0x24, 0xfe, 0x12, 0x4e, 0x3d, 0xc6, 0x8a, 0xa8, 0xbf, 0x20, 0xb8,
-	0x12, 0x85, 0xc9, 0x90, 0x71, 0x47, 0x2e, 0x0b, 0xb8, 0x09, 0x37, 0x32, 0xc9, 0x32, 0x27, 0xbe,
-	0x47, 0x02, 0xbe, 0x84, 0x13, 0x8f, 0xb1, 0xe6, 0xd4, 0xcd, 0xdf, 0x6b, 0xb0, 0xda, 0x92, 0x0e,
-	0xfe, 0x80, 0xa0, 0x92, 0x73, 0x60, 0x34, 0xf2, 0x80, 0x72, 0x77, 0x5f, 0x7f, 0xb0, 0x70, 0xca,
-	0x1c, 0x08, 0xbf, 0x81, 0xd2, 0xd9, 0xa3, 0xe2, 0x76, 0x51, 0xb5, 0x58, 0xab, 0x37, 0xff, 0x5f,
-	0x1b, 0xb5, 0x7c, 0x8f, 0xa0, 0x9c, 0xb9, 0xe8, 0x76, 0x51, 0xb1, 0x33, 0x09, 0xfa, 0xfd, 0x05,
-	0x13, 0x52, 0xae, 0x13, 0xab, 0x5a, 0xe8, 0x3a, 0xd6, 0x16, 0xbb, 0x4e, 0xef, 0x1a, 0x7e, 0x07,
-	0x38, 0x63, 0xcf, 0xb6, 0x0b, 0x2b, 0x25, 0xe5, 0xfa, 0xbd, 0x85, 0xe4, 0x29, 0xbb, 0x89, 0x3d,
-	0x29, 0xb4, 0x1b, 0x6b, 0x8b, 0xed, 0xa6, 0x7f, 0xf4, 0x9d, 0xbd, 0x93, 0x91, 0x81, 0x4e, 0x47,
-	0x06, 0xfa, 0x35, 0x32, 0xd0, 0xa7, 0xb1, 0xa1, 0x9d, 0x8e, 0x0d, 0xed, 0xfb, 0xd8, 0xd0, 0x9e,
-	0xdf, 0x71, 0x98, 0x7a, 0x75, 0xd0, 0xb3, 0xfa, 0xc2, 0xb3, 0x27, 0x75, 0xb7, 0x5d, 0xd2, 0x93,
-	0xe1, 0x93, 0x7d, 0x94, 0xb8, 0xe9, 0xd5, 0x5b, 0x9f, 0xca, 0xde, 0x7a, 0x78, 0x6f, 0xdf, 0xfd,
-	0x1b, 0x00, 0x00, 0xff, 0xff, 0x28, 0x8b, 0x70, 0xee, 0x08, 0x08, 0x00, 0x00,
-}
-
-// Reference imports to suppress errors if they are not otherwise used.
-var _ context.Context
-var _ grpc.ClientConn
-
-// This is a compile-time assertion to ensure that this generated file
-// is compatible with the grpc package it is being compiled against.
-const _ = grpc.SupportPackageIsVersion4
-
-// MsgClient is the client API for Msg service.
-//
-// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://godoc.org/google.golang.org/grpc#ClientConn.NewStream.
-type MsgClient interface {
-	// ClaimUSDXMintingReward is a message type used to claim USDX minting rewards
-	ClaimUSDXMintingReward(ctx context.Context, in *MsgClaimUSDXMintingReward, opts ...grpc.CallOption) (*MsgClaimUSDXMintingRewardResponse, error)
-	// ClaimHardReward is a message type used to claim Hard liquidity provider rewards
-	ClaimHardReward(ctx context.Context, in *MsgClaimHardReward, opts ...grpc.CallOption) (*MsgClaimHardRewardResponse, error)
-	// ClaimDelegatorReward is a message type used to claim delegator rewards
-	ClaimDelegatorReward(ctx context.Context, in *MsgClaimDelegatorReward, opts ...grpc.CallOption) (*MsgClaimDelegatorRewardResponse, error)
-	// ClaimSwapReward is a message type used to claim swap rewards
-	ClaimSwapReward(ctx context.Context, in *MsgClaimSwapReward, opts ...grpc.CallOption) (*MsgClaimSwapRewardResponse, error)
-	// ClaimSavingsReward is a message type used to claim savings rewards
-	ClaimSavingsReward(ctx context.Context, in *MsgClaimSavingsReward, opts ...grpc.CallOption) (*MsgClaimSavingsRewardResponse, error)
-	// ClaimEarnReward is a message type used to claim earn rewards
-	ClaimEarnReward(ctx context.Context, in *MsgClaimEarnReward, opts ...grpc.CallOption) (*MsgClaimEarnRewardResponse, error)
-}
-
-type msgClient struct {
-	cc grpc1.ClientConn
-}
-
-func NewMsgClient(cc grpc1.ClientConn) MsgClient {
-	return &msgClient{cc}
-}
-
-func (c *msgClient) ClaimUSDXMintingReward(ctx context.Context, in *MsgClaimUSDXMintingReward, opts ...grpc.CallOption) (*MsgClaimUSDXMintingRewardResponse, error) {
-	out := new(MsgClaimUSDXMintingRewardResponse)
-	err := c.cc.Invoke(ctx, "/kava.incentive.v1beta1.Msg/ClaimUSDXMintingReward", in, out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *msgClient) ClaimHardReward(ctx context.Context, in *MsgClaimHardReward, opts ...grpc.CallOption) (*MsgClaimHardRewardResponse, error) {
-	out := new(MsgClaimHardRewardResponse)
-	err := c.cc.Invoke(ctx, "/kava.incentive.v1beta1.Msg/ClaimHardReward", in, out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *msgClient) ClaimDelegatorReward(ctx context.Context, in *MsgClaimDelegatorReward, opts ...grpc.CallOption) (*MsgClaimDelegatorRewardResponse, error) {
-	out := new(MsgClaimDelegatorRewardResponse)
-	err := c.cc.Invoke(ctx, "/kava.incentive.v1beta1.Msg/ClaimDelegatorReward", in, out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *msgClient) ClaimSwapReward(ctx context.Context, in *MsgClaimSwapReward, opts ...grpc.CallOption) (*MsgClaimSwapRewardResponse, error) {
-	out := new(MsgClaimSwapRewardResponse)
-	err := c.cc.Invoke(ctx, "/kava.incentive.v1beta1.Msg/ClaimSwapReward", in, out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *msgClient) ClaimSavingsReward(ctx context.Context, in *MsgClaimSavingsReward, opts ...grpc.CallOption) (*MsgClaimSavingsRewardResponse, error) {
-	out := new(MsgClaimSavingsRewardResponse)
-	err := c.cc.Invoke(ctx, "/kava.incentive.v1beta1.Msg/ClaimSavingsReward", in, out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *msgClient) ClaimEarnReward(ctx context.Context, in *MsgClaimEarnReward, opts ...grpc.CallOption) (*MsgClaimEarnRewardResponse, error) {
-	out := new(MsgClaimEarnRewardResponse)
-	err := c.cc.Invoke(ctx, "/kava.incentive.v1beta1.Msg/ClaimEarnReward", in, out, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// MsgServer is the server API for Msg service.
-type MsgServer interface {
-	// ClaimUSDXMintingReward is a message type used to claim USDX minting rewards
-	ClaimUSDXMintingReward(context.Context, *MsgClaimUSDXMintingReward) (*MsgClaimUSDXMintingRewardResponse, error)
-	// ClaimHardReward is a message type used to claim Hard liquidity provider rewards
-	ClaimHardReward(context.Context, *MsgClaimHardReward) (*MsgClaimHardRewardResponse, error)
-	// ClaimDelegatorReward is a message type used to claim delegator rewards
-	ClaimDelegatorReward(context.Context, *MsgClaimDelegatorReward) (*MsgClaimDelegatorRewardResponse, error)
-	// ClaimSwapReward is a message type used to claim swap rewards
-	ClaimSwapReward(context.Context, *MsgClaimSwapReward) (*MsgClaimSwapRewardResponse, error)
-	// ClaimSavingsReward is a message type used to claim savings rewards
-	ClaimSavingsReward(context.Context, *MsgClaimSavingsReward) (*MsgClaimSavingsRewardResponse, error)
-	// ClaimEarnReward is a message type used to claim earn rewards
-	ClaimEarnReward(context.Context, *MsgClaimEarnReward) (*MsgClaimEarnRewardResponse, error)
-}
-
-// UnimplementedMsgServer can be embedded to have forward compatible implementations.
-type UnimplementedMsgServer struct {
-}
-
-func (*UnimplementedMsgServer) ClaimUSDXMintingReward(ctx context.Context, req *MsgClaimUSDXMintingReward) (*MsgClaimUSDXMintingRewardResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ClaimUSDXMintingReward not implemented")
-}
-func (*UnimplementedMsgServer) ClaimHardReward(ctx context.Context, req *MsgClaimHardReward) (*MsgClaimHardRewardResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ClaimHardReward not implemented")
-}
-func (*UnimplementedMsgServer) ClaimDelegatorReward(ctx context.Context, req *MsgClaimDelegatorReward) (*MsgClaimDelegatorRewardResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ClaimDelegatorReward not implemented")
-}
-func (*UnimplementedMsgServer) ClaimSwapReward(ctx context.Context, req *MsgClaimSwapReward) (*MsgClaimSwapRewardResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ClaimSwapReward not implemented")
-}
-func (*UnimplementedMsgServer) ClaimSavingsReward(ctx context.Context, req *MsgClaimSavingsReward) (*MsgClaimSavingsRewardResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ClaimSavingsReward not implemented")
-}
-func (*UnimplementedMsgServer) ClaimEarnReward(ctx context.Context, req *MsgClaimEarnReward) (*MsgClaimEarnRewardResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ClaimEarnReward not implemented")
-}
-
-func RegisterMsgServer(s grpc1.Server, srv MsgServer) {
-	s.RegisterService(&_Msg_serviceDesc, srv)
-}
-
-func _Msg_ClaimUSDXMintingReward_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(MsgClaimUSDXMintingReward)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MsgServer).ClaimUSDXMintingReward(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: "/kava.incentive.v1beta1.Msg/ClaimUSDXMintingReward",
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MsgServer).ClaimUSDXMintingReward(ctx, req.(*MsgClaimUSDXMintingReward))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _Msg_ClaimHardReward_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(MsgClaimHardReward)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MsgServer).ClaimHardReward(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: "/kava.incentive.v1beta1.Msg/ClaimHardReward",
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MsgServer).ClaimHardReward(ctx, req.(*MsgClaimHardReward))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _Msg_ClaimDelegatorReward_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(MsgClaimDelegatorReward)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MsgServer).ClaimDelegatorReward(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: "/kava.incentive.v1beta1.Msg/ClaimDelegatorReward",
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MsgServer).ClaimDelegatorReward(ctx, req.(*MsgClaimDelegatorReward))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _Msg_ClaimSwapReward_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(MsgClaimSwapReward)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MsgServer).ClaimSwapReward(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: "/kava.incentive.v1beta1.Msg/ClaimSwapReward",
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MsgServer).ClaimSwapReward(ctx, req.(*MsgClaimSwapReward))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _Msg_ClaimSavingsReward_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(MsgClaimSavingsReward)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MsgServer).ClaimSavingsReward(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: "/kava.incentive.v1beta1.Msg/ClaimSavingsReward",
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MsgServer).ClaimSavingsReward(ctx, req.(*MsgClaimSavingsReward))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _Msg_ClaimEarnReward_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(MsgClaimEarnReward)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MsgServer).ClaimEarnReward(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: "/kava.incentive.v1beta1.Msg/ClaimEarnReward",
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MsgServer).ClaimEarnReward(ctx, req.(*MsgClaimEarnReward))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-var Msg_serviceDesc = _Msg_serviceDesc
-var _Msg_serviceDesc = grpc.ServiceDesc{
-	ServiceName: "kava.incentive.v1beta1.Msg",
-	HandlerType: (*MsgServer)(nil),
-	Methods: []grpc.MethodDesc{
-		{
-			MethodName: "ClaimUSDXMintingReward",
-			Handler:    _Msg_ClaimUSDXMintingReward_Handler,
-		},
-		{
-			MethodName: "ClaimHardReward",
-			Handler:    _Msg_ClaimHardReward_Handler,
-		},
-		{
-			MethodName: "ClaimDelegatorReward",
-			Handler:    _Msg_ClaimDelegatorReward_Handler,
-		},
-		{
-			MethodName: "ClaimSwapReward",
-			Handler:    _Msg_ClaimSwapReward_Handler,
-		},
-		{
-			MethodName: "ClaimSavingsReward",
-			Handler:    _Msg_ClaimSavingsReward_Handler,
-		},
-		{
-			MethodName: "ClaimEarnReward",
-			Handler:    _Msg_ClaimEarnReward_Handler,
-		},
-	},
-	Streams:  []grpc.StreamDesc{},
-	Metadata: "kava/incentive/v1beta1/tx.proto",
+	// 418 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xcc, 0x94, 0x31, 0xaf, 0xd2, 0x50,
+	0x14, 0xc7, 0x7b, 0x31, 0x12, 0xb9, 0x46, 0x49, 0x1a, 0x44, 0x24, 0xda, 0x02, 0x0e, 0x92, 0x18,
+	0xdb, 0xa0, 0x9b, 0x23, 0x42, 0xe2, 0x82, 0x43, 0xc1, 0xc4, 0x98, 0x18, 0x72, 0x5b, 0x8e, 0xf5,
+	0xc6, 0xf6, 0xde, 0xa6, 0xf7, 0x52, 0xf0, 0x1b, 0x38, 0xba, 0x98, 0x18, 0x27, 0x66, 0x3f, 0x09,
+	0x23, 0xa3, 0xd3, 0x7b, 0x2f, 0xb0, 0xbc, 0x8f, 0xf1, 0xd2, 0x02, 0x85, 0xe4, 0x95, 0x37, 0xbc,
+	0xa9, 0xdb, 0x39, 0xe7, 0xff, 0x6f, 0xcf, 0xef, 0xfe, 0x87, 0x83, 0xf5, 0xef, 0x24, 0x22, 0x26,
+	0x65, 0x0e, 0x30, 0x49, 0x23, 0x30, 0xa3, 0x8e, 0x0d, 0x92, 0x74, 0x4c, 0x39, 0x37, 0x82, 0x90,
+	0x4b, 0xae, 0x56, 0x63, 0x83, 0x91, 0x1a, 0x8c, 0x9d, 0xa1, 0x5e, 0x71, 0xb9, 0xcb, 0x13, 0x8b,
+	0x19, 0x57, 0x5b, 0x77, 0x6b, 0x84, 0x4b, 0x43, 0xf0, 0xc0, 0x91, 0x94, 0x33, 0xb5, 0x82, 0xef,
+	0x4e, 0x80, 0x71, 0xbf, 0x86, 0x1a, 0xa8, 0x5d, 0xb2, 0xb6, 0x8d, 0xfa, 0x02, 0x97, 0xfd, 0xa9,
+	0x27, 0x69, 0xe0, 0x51, 0x08, 0xc7, 0x8c, 0xf8, 0x50, 0x2b, 0x24, 0xfa, 0xc3, 0xc3, 0xf8, 0x03,
+	0xf1, 0xe1, 0xed, 0xbd, 0x9f, 0x0b, 0x5d, 0xb9, 0x5c, 0xe8, 0x4a, 0xeb, 0x2b, 0x7e, 0x32, 0x10,
+	0xee, 0x3b, 0x8f, 0x50, 0xff, 0xe3, 0xb0, 0xf7, 0x69, 0x40, 0x99, 0xa4, 0xcc, 0xb5, 0x60, 0x46,
+	0xc2, 0x89, 0x5a, 0xc5, 0x45, 0x01, 0x6c, 0x02, 0xe1, 0x6e, 0xcd, 0xae, 0xbb, 0xcd, 0x9e, 0xe7,
+	0xb8, 0x79, 0x72, 0x8f, 0x05, 0x22, 0xe0, 0x4c, 0x40, 0xeb, 0x37, 0xc2, 0xea, 0xde, 0xf5, 0x3e,
+	0x11, 0x6e, 0xc4, 0xf8, 0x82, 0xcb, 0xc9, 0xbb, 0xc5, 0x58, 0xf2, 0xb1, 0x13, 0x7f, 0x54, 0x2b,
+	0x34, 0xee, 0xb4, 0xef, 0xbf, 0x6e, 0x1a, 0xd9, 0xc9, 0x1a, 0x69, 0x80, 0x5d, 0x75, 0x79, 0xa6,
+	0x2b, 0xff, 0xce, 0x75, 0x9c, 0x8e, 0x84, 0xf5, 0x60, 0xfb, 0xb7, 0x11, 0x4f, 0x00, 0x8e, 0xe0,
+	0x9f, 0xe2, 0xfa, 0x75, 0xac, 0x94, 0xfa, 0x2f, 0xc2, 0x8f, 0xf7, 0x72, 0x0f, 0x3c, 0x70, 0x89,
+	0xe4, 0x61, 0x5e, 0xd0, 0x9b, 0x58, 0x3f, 0xc1, 0x96, 0x99, 0xfa, 0x70, 0x46, 0x82, 0x1c, 0xa6,
+	0x7e, 0xc0, 0x4a, 0xa9, 0xff, 0x20, 0xfc, 0x28, 0x95, 0x49, 0x44, 0x99, 0x2b, 0xf2, 0x02, 0xae,
+	0xe3, 0x67, 0x99, 0x64, 0x99, 0x89, 0xf7, 0x49, 0xc8, 0x72, 0x98, 0xf8, 0x01, 0x6b, 0x4f, 0xdd,
+	0xed, 0x2f, 0xd7, 0x1a, 0x5a, 0xad, 0x35, 0x74, 0xb1, 0xd6, 0xd0, 0xaf, 0x8d, 0xa6, 0xac, 0x36,
+	0x9a, 0xf2, 0x7f, 0xa3, 0x29, 0x9f, 0x5f, 0xba, 0x54, 0x7e, 0x9b, 0xda, 0x86, 0xc3, 0x7d, 0x33,
+	0x26, 0x7a, 0xe5, 0x11, 0x5b, 0x24, 0x95, 0x39, 0x3f, 0x3a, 0x80, 0xf2, 0x47, 0x00, 0xc2, 0x2e,
+	0x26, 0xe7, 0xec, 0xcd, 0x55, 0x00, 0x00, 0x00, 0xff, 0xff, 0xa2, 0xce, 0xa7, 0xc1, 0x1f, 0x05,
+	0x00, 0x00,
 }
 
 func (m *Selection) Marshal() (dAtA []byte, err error) {
