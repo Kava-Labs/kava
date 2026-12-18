@@ -2,10 +2,11 @@ package keeper
 
 import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
+
 	"github.com/kava-labs/kava/x/cdp/types"
 )
 
-// Implements StakingHooks interface
+// Implements the CDPHooks interface
 var _ types.CDPHooks = Keeper{}
 
 // AfterCDPCreated - call hook if registered

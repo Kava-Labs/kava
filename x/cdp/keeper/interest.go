@@ -207,7 +207,7 @@ func (k Keeper) SynchronizeInterestForRiskyCDPs(ctx sdk.Context, targetRatio sdk
 		//
 		// HOOK
 		//
-		k.hooks.BeforeCDPModified(ctx, cdp)
+		k.BeforeCDPModified(ctx, cdp)
 
 		//
 		// CALC INTEREST
