@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/hex"
 	"fmt"
 	"testing"
 	"time"
@@ -50,7 +51,9 @@ func expectRewardBlock(t *testing.T, app *App, before sdk.Context) func(sdk.Cont
 		t.Helper()
 		actual, found := ck.GetParams(ctx)
 		require.True(t, found)
-		require.Equal(t, wantParams.WithoutInflationSwitch(), actual)
+		require.Equal(t, wantParams, actual)
+		params := ctx.KVStore(app.keys[community.StoreKey]).Get(community.ParamsKey)
+		require.Equal(t, app.appCodec.MustMarshal(&wantParams), params)
 		state := ck.GetStakingRewardsState(ctx)
 		require.Equal(t, wantState, state)
 		require.Equal(t, wantPool, bk.GetAllBalances(ctx, pool))
@@ -145,8 +148,10 @@ func TestV029RewardRetirement(t *testing.T) {
 
 	// Seed the old stores directly. A due switch would reset the rate, zero
 	// the tax and sweep non-KAVA funds if the old blocker still ran.
-	p := community.NewParams(start, sdk.MustNewDecFromStr("2.5"), sdk.NewDec(100))
-	ctx.KVStore(app.keys[community.StoreKey]).Set(community.ParamsKey, app.appCodec.MustMarshal(&p))
+	// v0.28.2 NewParams(start, 2.5, 100), including the retired tags 1 and 3.
+	legacy, err := hex.DecodeString(legacyCommunityParamsHex)
+	require.NoError(t, err)
+	ctx.KVStore(app.keys[community.StoreKey]).Set(community.ParamsKey, legacy)
 	app.communityKeeper.SetStakingRewardsState(ctx, community.NewStakingRewardsState(start, sdk.MustNewDecFromStr("0.75")))
 	funds := sdk.NewCoins(sdk.NewInt64Coin("ukava", 100))
 	require.NoError(t, testApp.FundModuleAccount(ctx, community.ModuleAccountName, funds))
@@ -166,9 +171,11 @@ func TestV029RewardRetirement(t *testing.T) {
 	grant := &committee.ParamsChangePermission{AllowedParamsChanges: committee.AllowedParamsChanges{
 		{Subspace: kavadist.ModuleName, Key: key},
 		{Subspace: "auction", Key: key},
+		{Subspace: kavadist.ModuleName, Key: "Periods"},
 	}}
+	retired := &committee.ParamsChangePermission{AllowedParamsChanges: grant.AllowedParamsChanges[:1]}
 	com := committee.MustNewMemberCommittee(1, "test", []sdk.AccAddress{voter},
-		[]committee.Permission{grant, &committee.TextPermission{}}, sdk.OneDec(), time.Hour,
+		[]committee.Permission{retired, grant, &committee.TextPermission{}}, sdk.OneDec(), time.Hour,
 		committee.TALLY_OPTION_FIRST_PAST_THE_POST)
 	app.committeeKeeper.SetCommittee(ctx, com)
 	change := proposal.NewParameterChangeProposal("Activate", "Old parameter change", []proposal.ParamChange{
@@ -196,7 +203,7 @@ func TestV029RewardRetirement(t *testing.T) {
 	got, ok := app.committeeKeeper.GetCommittee(ctx, com.ID)
 	require.True(t, ok)
 	require.Equal(t, []committee.Permission{
-		&committee.ParamsChangePermission{AllowedParamsChanges: grant.AllowedParamsChanges[1:]},
+		&committee.ParamsChangePermission{AllowedParamsChanges: grant.AllowedParamsChanges[1:2]},
 		&committee.TextPermission{},
 	}, got.GetPermissions())
 	_, pending := app.committeeKeeper.GetProposal(ctx, 1)

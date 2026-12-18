@@ -14,7 +14,7 @@ import (
 // Migrate removes the inflation clock and schedules. The account and balances
 // remain in x/auth and x/bank because other modules still use them.
 func Migrate(ctx sdk.Context, store, params sdk.KVStore, ak types.AccountKeeper) error {
-	if err := RevokeMinter(ctx, ak); err != nil {
+	if err := revokeMinter(ctx, ak); err != nil {
 		return err
 	}
 	if err := clearPrefix(store, nil); err != nil {
@@ -24,8 +24,7 @@ func Migrate(ctx sdk.Context, store, params sdk.KVStore, ak types.AccountKeeper)
 	return clearPrefix(params, []byte(types.ModuleName+"/"))
 }
 
-// RevokeMinter also applies to accounts imported from a legacy genesis.
-func RevokeMinter(ctx sdk.Context, ak types.AccountKeeper) error {
+func revokeMinter(ctx sdk.Context, ak types.AccountKeeper) error {
 	// GetModuleAccount would create a missing account during the upgrade.
 	acc, ok := ak.GetAccount(ctx, authtypes.NewModuleAddress(types.KavaDistMacc)).(*authtypes.ModuleAccount)
 	if !ok || acc.GetName() != types.KavaDistMacc {

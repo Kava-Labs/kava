@@ -3,7 +3,6 @@ package kava.community.v1beta1;
 
 import "cosmos_proto/cosmos.proto";
 import "gogoproto/gogo.proto";
-import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/kava-labs/kava/x/community/types";
 
@@ -11,21 +10,11 @@ option go_package = "github.com/kava-labs/kava/x/community/types";
 message Params {
   option (gogoproto.equal) = true;
 
-  // The one-time inflation switch is retired. Leave this timestamp at its zero value.
-  google.protobuf.Timestamp upgrade_time_disable_inflation = 1 [
-    (gogoproto.stdtime) = true,
-    (gogoproto.nullable) = false
-  ];
+  reserved 1, 3;
+  reserved "upgrade_time_disable_inflation", "upgrade_time_set_staking_rewards_per_second";
 
   // Staking rewards paid from the community account per second, in base units.
   string staking_rewards_per_second = 2 [
-    (cosmos_proto.scalar) = "cosmos.Dec",
-    (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
-    (gogoproto.nullable) = false
-  ];
-
-  // The former switch's initial reward rate is retired. Leave this value at zero.
-  string upgrade_time_set_staking_rewards_per_second = 3 [
     (cosmos_proto.scalar) = "cosmos.Dec",
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",
     (gogoproto.nullable) = false

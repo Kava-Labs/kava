@@ -12919,22 +12919,11 @@ paths:
                 title: params represents the community module parameters
                 type: object
                 properties:
-                  upgrade_time_disable_inflation:
-                    type: string
-                    format: date-time
-                    description: >-
-                      The one-time inflation switch is retired. Leave this
-                      timestamp at its zero value.
                   staking_rewards_per_second:
                     type: string
                     description: >-
                       Staking rewards paid from the community account per
                       second, in base units.
-                  upgrade_time_set_staking_rewards_per_second:
-                    type: string
-                    description: >-
-                      The former switch's initial reward rate is retired. Leave
-                      this value at zero.
                 description: Params defines the parameters of the community module.
             description: >-
               QueryParamsResponse defines the response type for querying
@@ -51847,22 +51836,11 @@ definitions:
   kava.community.v1beta1.Params:
     type: object
     properties:
-      upgrade_time_disable_inflation:
-        type: string
-        format: date-time
-        description: >-
-          The one-time inflation switch is retired. Leave this timestamp at its
-          zero value.
       staking_rewards_per_second:
         type: string
         description: >-
           Staking rewards paid from the community account per second, in base
           units.
-      upgrade_time_set_staking_rewards_per_second:
-        type: string
-        description: >-
-          The former switch's initial reward rate is retired. Leave this value
-          at zero.
     description: Params defines the parameters of the community module.
   kava.community.v1beta1.QueryAnnualizedRewardsResponse:
     type: object
@@ -51902,22 +51880,11 @@ definitions:
         title: params represents the community module parameters
         type: object
         properties:
-          upgrade_time_disable_inflation:
-            type: string
-            format: date-time
-            description: >-
-              The one-time inflation switch is retired. Leave this timestamp at
-              its zero value.
           staking_rewards_per_second:
             type: string
             description: >-
               Staking rewards paid from the community account per second, in
               base units.
-          upgrade_time_set_staking_rewards_per_second:
-            type: string
-            description: >-
-              The former switch's initial reward rate is retired. Leave this
-              value at zero.
         description: Params defines the parameters of the community module.
     description: >-
       QueryParamsResponse defines the response type for querying x/community

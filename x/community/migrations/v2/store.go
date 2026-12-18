@@ -1,35 +1,27 @@
 package v2
 
 import (
-	"time"
-
-	storetypes "github.com/cosmos/cosmos-sdk/store/types"
+	"fmt"
 
 	sdkmath "cosmossdk.io/math"
 	"github.com/cosmos/cosmos-sdk/codec"
+	storetypes "github.com/cosmos/cosmos-sdk/store/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+
+	legacy "github.com/kava-labs/kava/x/community/migrations/internal/v2"
 	"github.com/kava-labs/kava/x/community/types"
 )
 
-// Migrate migrates the x/community module state from the consensus version 1 to
-// version 2. Specifically, sets new parameters in the module state.
-func Migrate(
-	ctx sdk.Context,
-	store storetypes.KVStore,
-	cdc codec.BinaryCodec,
-) error {
-	params := types.NewParams(
-		time.Time{},
-		sdkmath.LegacyNewDec(0),
-		sdkmath.LegacyNewDec(0),
-	)
-
-	if err := params.Validate(); err != nil {
-		return err
+// Migrate initializes the original v2 parameters, including the one-time switch.
+func Migrate(_ sdk.Context, store storetypes.KVStore, cdc codec.BinaryCodec) error {
+	params := legacy.Params{
+		StakingRewardsPerSecond:               sdkmath.LegacyZeroDec(),
+		UpgradeTimeSetStakingRewardsPerSecond: sdkmath.LegacyZeroDec(),
 	}
-
-	bz := cdc.MustMarshal(&params)
+	bz, err := cdc.Marshal(&params)
+	if err != nil {
+		return fmt.Errorf("encode v2 community parameters: %w", err)
+	}
 	store.Set(types.ParamsKey, bz)
-
 	return nil
 }

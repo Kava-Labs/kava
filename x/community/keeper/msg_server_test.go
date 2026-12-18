@@ -2,7 +2,6 @@ package keeper_test
 
 import (
 	"testing"
-	"time"
 
 	sdkmath "cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -116,12 +115,7 @@ func (suite *msgServerTestSuite) TestMsgFundCommunityPool() {
 
 func (suite *msgServerTestSuite) TestMsgUpdateParams() {
 	govAddr := authtypes.NewModuleAddress(govtypes.ModuleName)
-	live := types.DefaultParams()
-	live.StakingRewardsPerSecond = sdkmath.LegacyNewDec(750)
-	scheduled := live
-	scheduled.UpgradeTimeDisableInflation = time.Unix(1800000000, 0)
-	override := live
-	override.UpgradeTimeSetStakingRewardsPerSecond = sdkmath.LegacyNewDec(900)
+	live := types.NewParams(sdkmath.LegacyNewDec(750))
 
 	testCases := []struct {
 		name          string
@@ -137,13 +131,8 @@ func (suite *msgServerTestSuite) TestMsgUpdateParams() {
 			expectedError: nil,
 		},
 		{
-			name:          "retired switch time",
-			msg:           types.NewMsgUpdateParams(govAddr, scheduled),
-			expectedError: types.ErrInvalidParams,
-		},
-		{
-			name:          "retired switch payout override",
-			msg:           types.NewMsgUpdateParams(govAddr, override),
+			name:          "negative staking rate",
+			msg:           types.NewMsgUpdateParams(govAddr, types.NewParams(sdkmath.LegacyNewDec(-1))),
 			expectedError: types.ErrInvalidParams,
 		},
 		{

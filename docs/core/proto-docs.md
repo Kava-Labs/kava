@@ -437,13 +437,6 @@
   
     - [Msg](#kava.issuance.v1beta1.Msg)
   
-- [kava/kavadist/v1beta1/params.proto](#kava/kavadist/v1beta1/params.proto)
-    - [CoreReward](#kava.kavadist.v1beta1.CoreReward)
-    - [InfrastructureParams](#kava.kavadist.v1beta1.InfrastructureParams)
-    - [Params](#kava.kavadist.v1beta1.Params)
-    - [PartnerReward](#kava.kavadist.v1beta1.PartnerReward)
-    - [Period](#kava.kavadist.v1beta1.Period)
-  
 - [kava/kavadist/v1beta1/genesis.proto](#kava/kavadist/v1beta1/genesis.proto)
     - [GenesisState](#kava.kavadist.v1beta1.GenesisState)
   
@@ -2923,9 +2916,7 @@ Params defines the parameters of the community module.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| `upgrade_time_disable_inflation` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  | The one-time inflation switch is retired. Leave this timestamp at its zero value. |
 | `staking_rewards_per_second` | [string](#string) |  | Staking rewards paid from the community account per second, in base units. |
-| `upgrade_time_set_staking_rewards_per_second` | [string](#string) |  | The former switch's initial reward rate is retired. Leave this value at zero. |
 
 
 
@@ -6164,105 +6155,6 @@ Msg defines the issuance Msg service.
 
 
 
-<a name="kava/kavadist/v1beta1/params.proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## kava/kavadist/v1beta1/params.proto
-
-
-
-<a name="kava.kavadist.v1beta1.CoreReward"></a>
-
-### CoreReward
-CoreReward defines the reward weights for core infrastructure providers.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `address` | [bytes](#bytes) |  |  |
-| `weight` | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="kava.kavadist.v1beta1.InfrastructureParams"></a>
-
-### InfrastructureParams
-InfrastructureParams define the parameters for infrastructure rewards.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `infrastructure_periods` | [Period](#kava.kavadist.v1beta1.Period) | repeated |  |
-| `core_rewards` | [CoreReward](#kava.kavadist.v1beta1.CoreReward) | repeated |  |
-| `partner_rewards` | [PartnerReward](#kava.kavadist.v1beta1.PartnerReward) | repeated |  |
-
-
-
-
-
-
-<a name="kava.kavadist.v1beta1.Params"></a>
-
-### Params
-Params preserves the legacy genesis format. Imported schedules are ignored.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `active` | [bool](#bool) |  |  |
-| `periods` | [Period](#kava.kavadist.v1beta1.Period) | repeated |  |
-| `infrastructure_params` | [InfrastructureParams](#kava.kavadist.v1beta1.InfrastructureParams) |  |  |
-
-
-
-
-
-
-<a name="kava.kavadist.v1beta1.PartnerReward"></a>
-
-### PartnerReward
-PartnerRewards defines the reward schedule for partner infrastructure providers.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `address` | [bytes](#bytes) |  |  |
-| `rewards_per_second` | [cosmos.base.v1beta1.Coin](#cosmos.base.v1beta1.Coin) |  |  |
-
-
-
-
-
-
-<a name="kava.kavadist.v1beta1.Period"></a>
-
-### Period
-Period describes a historical inflation schedule.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `start` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  | example "2020-03-01T15:20:00Z" |
-| `end` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  | example "2020-06-01T15:20:00Z" |
-| `inflation` | [bytes](#bytes) |  | example "1.000000003022265980" - 10% inflation |
-
-
-
-
-
- <!-- end messages -->
-
- <!-- end enums -->
-
- <!-- end HasExtensions -->
-
- <!-- end services -->
-
-
-
 <a name="kava/kavadist/v1beta1/genesis.proto"></a>
 <p align="right"><a href="#top">Top</a></p>
 
@@ -6273,13 +6165,7 @@ Period describes a historical inflation schedule.
 <a name="kava.kavadist.v1beta1.GenesisState"></a>
 
 ### GenesisState
-GenesisState defines the kavadist module's genesis state.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `params` | [Params](#kava.kavadist.v1beta1.Params) |  |  |
-| `previous_block_time` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  |  |
+GenesisState is empty after the retirement of KavaDist inflation.
 
 
 

@@ -10,6 +10,8 @@ import (
 	govv1beta1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
 	proto "github.com/cosmos/gogoproto/proto"
 	"sigs.k8s.io/yaml"
+
+	kavadist "github.com/kava-labs/kava/x/kavadist/types"
 )
 
 const MaxCommitteeDescriptionLength int = 512
@@ -212,6 +214,13 @@ func (c BaseCommittee) Validate() error {
 	for _, p := range permissions {
 		if p == nil {
 			return fmt.Errorf("committee cannot have a nil permission")
+		}
+		if change, ok := p.(*ParamsChangePermission); ok {
+			for _, rule := range change.AllowedParamsChanges {
+				if rule.Subspace == kavadist.ModuleName {
+					return fmt.Errorf("kavadist parameters are retired")
+				}
+			}
 		}
 	}
 

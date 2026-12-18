@@ -31,19 +31,13 @@ func (suite *genesisTestSuite) TestInitGenesis() {
 	accountKeeper := suite.App.GetAccountKeeper()
 
 	genesisState := types.NewGenesisState(
-		types.NewParams(
-			time.Date(1998, 1, 1, 0, 0, 0, 0, time.UTC),
-			sdkmath.LegacyNewDec(1000),
-			sdkmath.LegacyNewDec(2000),
-		),
+		types.NewParams(sdkmath.LegacyNewDec(1000)),
 		types.NewStakingRewardsState(
 			time.Date(1997, 1, 1, 0, 0, 0, 0, time.UTC),
 			sdkmath.LegacyMustNewDecFromStr("0.100000000000000000"),
 		),
 	)
 
-	// Historical genesis exports can contain the old switch. Only the live
-	// staking rate should be carried into the new chain.
 	suite.Require().NoError(genesisState.Validate())
 	suite.NotPanics(func() {
 		community.InitGenesis(suite.Ctx, suite.Keeper, accountKeeper, genesisState)
@@ -58,9 +52,7 @@ func (suite *genesisTestSuite) TestInitGenesis() {
 	keeper := suite.App.GetCommunityKeeper()
 	storedParams, found := keeper.GetParams(suite.Ctx)
 	suite.True(found)
-	suite.Equal(genesisState.Params.StakingRewardsPerSecond, storedParams.StakingRewardsPerSecond)
-	suite.True(storedParams.UpgradeTimeDisableInflation.IsZero())
-	suite.True(storedParams.UpgradeTimeSetStakingRewardsPerSecond.IsZero())
+	suite.Equal(genesisState.Params, storedParams)
 
 	stakingRewardsState := keeper.GetStakingRewardsState(suite.Ctx)
 	suite.Equal(genesisState.StakingRewardsState, stakingRewardsState)
@@ -85,7 +77,7 @@ func (suite *genesisTestSuite) TestExportGenesis() {
 
 func (suite *genesisTestSuite) TestInitExportIsLossless() {
 	genesisState := types.NewGenesisState(
-		types.NewParams(time.Time{}, sdkmath.LegacyNewDec(1000), sdkmath.LegacyZeroDec()),
+		types.NewParams(sdkmath.LegacyNewDec(1000)),
 		types.NewStakingRewardsState(
 			time.Date(1997, 1, 1, 0, 0, 0, 0, time.UTC),
 			sdkmath.LegacyMustNewDecFromStr("0.100000000000000000"),
@@ -96,4 +88,24 @@ func (suite *genesisTestSuite) TestInitExportIsLossless() {
 	exportedState := community.ExportGenesis(suite.Ctx, suite.Keeper)
 
 	suite.Equal(genesisState, exportedState)
+}
+
+func (suite *genesisTestSuite) TestGenesisSchema() {
+	cdc := suite.App.AppCodec()
+	am := community.NewAppModule(suite.Keeper, suite.App.GetAccountKeeper())
+	gs := am.DefaultGenesis(cdc)
+	suite.Require().NoError(am.ValidateGenesis(cdc, nil, gs))
+	var state types.GenesisState
+	cdc.MustUnmarshalJSON(gs, &state)
+	suite.JSONEq(`{"staking_rewards_per_second":"0.000000000000000000"}`, string(cdc.MustMarshalJSON(&state.Params)))
+
+	for _, field := range []string{
+		`"upgrade_time_disable_inflation":"0001-01-01T00:00:00Z"`,
+		`"upgrade_time_set_staking_rewards_per_second":"0.000000000000000000"`,
+	} {
+		old := []byte(`{"params":{"staking_rewards_per_second":"0",` + field +
+			`},"staking_rewards_state":{"last_truncation_error":"0"}}`)
+		suite.ErrorContains(am.ValidateGenesis(cdc, nil, old), "unknown field")
+		suite.Panics(func() { am.InitGenesis(suite.Ctx, cdc, old) })
+	}
 }

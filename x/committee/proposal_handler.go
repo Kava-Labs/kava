@@ -28,10 +28,6 @@ func handleCommitteeChangeProposal(ctx sdk.Context, k keeper.Keeper, committeePr
 		return errorsmod.Wrap(types.ErrInvalidPubProposal, err.Error())
 	}
 
-	if _, changed := withoutKavaDist(committeeProposal.GetNewCommittee()); changed {
-		return errorsmod.Wrap(types.ErrInvalidPubProposal, "kavadist parameters are retired")
-	}
-
 	// Remove all committee's ongoing proposals
 	proposals := k.GetProposalsByCommittee(ctx, committeeProposal.GetNewCommittee().GetID())
 	for _, p := range proposals {

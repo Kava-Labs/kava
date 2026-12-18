@@ -7,6 +7,5 @@ order: 5
 `staking_rewards_per_second` is the nonnegative decimal rate in base units
 of the staking denomination per second. Governance can update this rate.
 
-The wire format retains `upgrade_time_disable_inflation` and
-`upgrade_time_set_staking_rewards_per_second` for compatibility. Updates
-must leave these fields at their zero values.
+The rate keeps protobuf field 2. Fields 1 and 3 and their original names
+are reserved. Genesis and governance updates use only the rate.

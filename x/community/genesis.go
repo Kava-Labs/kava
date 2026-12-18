@@ -16,7 +16,7 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, ak types.AccountKeeper, gs ty
 		panic(fmt.Sprintf("%s module account has not been set", types.ModuleAccountName))
 	}
 
-	k.SetParams(ctx, gs.Params.WithoutInflationSwitch())
+	k.SetParams(ctx, gs.Params)
 	k.SetStakingRewardsState(ctx, gs.StakingRewardsState)
 }
 

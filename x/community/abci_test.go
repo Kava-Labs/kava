@@ -24,13 +24,10 @@ func TestStakingRewardsAcrossMigration(t *testing.T) {
 	ak := tApp.GetAccountKeeper()
 	bk := tApp.GetBankKeeper()
 
-	// A legacy switch due at the upgrade block must never replace the live rate.
 	now := time.Unix(1800000000, 0).UTC()
 	ctx := tApp.NewContext(true, tmproto.Header{Height: 3, Time: now})
 	rate := sdkmath.LegacyMustNewDecFromStr("2.5")
-	params := types.NewParams(now, rate, sdkmath.LegacyNewDec(1000))
-	store := ctx.KVStore(tApp.GetKVStoreKey(types.StoreKey))
-	store.Set(types.ParamsKey, tApp.AppCodec().MustMarshal(&params))
+	k.SetParams(ctx, types.NewParams(rate))
 	state := types.NewStakingRewardsState(now.Add(-1500*time.Millisecond), sdkmath.LegacyMustNewDecFromStr("0.75"))
 	k.SetStakingRewardsState(ctx, state)
 	require.NoError(t, tApp.FundModuleAccount(ctx, types.ModuleName, sdk.NewCoins(sdk.NewInt64Coin("ukava", 100))))

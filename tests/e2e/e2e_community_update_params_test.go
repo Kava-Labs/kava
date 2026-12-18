@@ -76,8 +76,6 @@ func (suite *IntegrationTestSuite) TestCommunityUpdateParams_Authority() {
 
 	// 1. Propose a change to the live staking rate.
 	params := communityParamsResInitial.Params
-	suite.Require().True(params.UpgradeTimeDisableInflation.IsZero())
-	suite.Require().True(params.UpgradeTimeSetStakingRewardsPerSecond.IsZero())
 	params.StakingRewardsPerSecond = params.StakingRewardsPerSecond.Add(sdkmath.LegacyOneDec())
 	updateParamsMsg := communitytypes.NewMsgUpdateParams(
 		authtypes.NewModuleAddress(govtypes.ModuleName), // authority
