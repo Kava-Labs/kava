@@ -135,7 +135,6 @@ import (
 	hardkeeper "github.com/kava-labs/kava/x/hard/keeper"
 	hardtypes "github.com/kava-labs/kava/x/hard/types"
 	"github.com/kava-labs/kava/x/incentive"
-	incentivekeeper "github.com/kava-labs/kava/x/incentive/keeper"
 	incentivetypes "github.com/kava-labs/kava/x/incentive/types"
 	issuance "github.com/kava-labs/kava/x/issuance"
 	issuancekeeper "github.com/kava-labs/kava/x/issuance/keeper"
@@ -326,7 +325,6 @@ type App struct {
 	cdpKeeper             cdpkeeper.Keeper
 	hardKeeper            hardkeeper.Keeper
 	committeeKeeper       committeekeeper.Keeper
-	incentiveKeeper       incentivekeeper.Keeper
 	savingsKeeper         savingskeeper.Keeper
 	liquidKeeper          liquidkeeper.Keeper
 	earnKeeper            earnkeeper.Keeper
@@ -428,7 +426,6 @@ func NewApp(
 	swapSubspace := app.paramsKeeper.Subspace(swaptypes.ModuleName)
 	cdpSubspace := app.paramsKeeper.Subspace(cdptypes.ModuleName)
 	hardSubspace := app.paramsKeeper.Subspace(hardtypes.ModuleName)
-	incentiveSubspace := app.paramsKeeper.Subspace(incentivetypes.ModuleName)
 	savingsSubspace := app.paramsKeeper.Subspace(savingstypes.ModuleName)
 	ibcSubspace := app.paramsKeeper.Subspace(ibcexported.ModuleName)
 	ibctransferSubspace := app.paramsKeeper.Subspace(ibctransfertypes.ModuleName)
@@ -629,14 +626,14 @@ func NewApp(
 		keys[pricefeedtypes.StoreKey],
 		pricefeedSubspace,
 	)
-	swapKeeper := swapkeeper.NewKeeper(
+	app.swapKeeper = swapkeeper.NewKeeper(
 		appCodec,
 		keys[swaptypes.StoreKey],
 		swapSubspace,
 		app.accountKeeper,
 		app.bankKeeper,
 	)
-	cdpKeeper := cdpkeeper.NewKeeper(
+	app.cdpKeeper = cdpkeeper.NewKeeper(
 		appCodec,
 		keys[cdptypes.StoreKey],
 		cdpSubspace,
@@ -646,7 +643,7 @@ func NewApp(
 		app.accountKeeper,
 		mAccPerms,
 	)
-	hardKeeper := hardkeeper.NewKeeper(
+	app.hardKeeper = hardkeeper.NewKeeper(
 		appCodec,
 		keys[hardtypes.StoreKey],
 		hardSubspace,
@@ -660,9 +657,8 @@ func NewApp(
 		app.accountKeeper,
 		app.bankKeeper,
 		app.stakingKeeper,
-		&app.distrKeeper,
 	)
-	savingsKeeper := savingskeeper.NewKeeper(
+	app.savingsKeeper = savingskeeper.NewKeeper(
 		appCodec,
 		keys[savingstypes.StoreKey],
 		savingsSubspace,
@@ -670,15 +666,15 @@ func NewApp(
 		app.bankKeeper,
 		app.liquidKeeper,
 	)
-	earnKeeper := earnkeeper.NewKeeper(
+	app.earnKeeper = earnkeeper.NewKeeper(
 		appCodec,
 		keys[earntypes.StoreKey],
 		earnSubspace,
 		app.accountKeeper,
 		app.bankKeeper,
 		&app.liquidKeeper,
-		&hardKeeper,
-		&savingsKeeper,
+		&app.hardKeeper,
+		&app.savingsKeeper,
 		&app.distrKeeper,
 	)
 
@@ -700,31 +696,14 @@ func NewApp(
 		keys[communitytypes.StoreKey],
 		app.accountKeeper,
 		app.bankKeeper,
-		&cdpKeeper,
+		&app.cdpKeeper,
 		app.distrKeeper,
-		&hardKeeper,
+		&app.hardKeeper,
 		&app.mintKeeper,
 		app.stakingKeeper,
 		govAuthAddr,
 	)
 
-	app.incentiveKeeper = incentivekeeper.NewKeeper(
-		appCodec,
-		keys[incentivetypes.StoreKey],
-		incentiveSubspace,
-		app.bankKeeper,
-		&cdpKeeper,
-		&hardKeeper,
-		app.accountKeeper,
-		app.stakingKeeper,
-		&swapKeeper,
-		&savingsKeeper,
-		&app.liquidKeeper,
-		&earnKeeper,
-		app.mintKeeper,
-		app.distrKeeper,
-		app.pricefeedKeeper,
-	)
 	app.routerKeeper = routerkeeper.NewKeeper(
 		&app.earnKeeper,
 		app.liquidKeeper,
@@ -754,14 +733,7 @@ func NewApp(
 		stakingtypes.NewMultiStakingHooks(
 			app.distrKeeper.Hooks(),
 			app.slashingKeeper.Hooks(),
-			app.incentiveKeeper.Hooks(),
 		))
-
-	app.swapKeeper = *swapKeeper.SetHooks(app.incentiveKeeper.Hooks())
-	app.cdpKeeper = *cdpKeeper.SetHooks(cdptypes.NewMultiCDPHooks(app.incentiveKeeper.Hooks()))
-	app.hardKeeper = *hardKeeper.SetHooks(hardtypes.NewMultiHARDHooks(app.incentiveKeeper.Hooks()))
-	app.savingsKeeper = savingsKeeper // savings incentive hooks disabled
-	app.earnKeeper = *earnKeeper.SetHooks(app.incentiveKeeper.Hooks())
 
 	// create gov keeper with router
 	// NOTE this must be done after any keepers referenced in the gov router (ie committee) are defined
@@ -832,7 +804,7 @@ func NewApp(
 		cdp.NewAppModule(app.cdpKeeper, app.accountKeeper, app.pricefeedKeeper, app.bankKeeper),
 		hard.NewAppModule(app.hardKeeper, app.accountKeeper, app.bankKeeper, app.pricefeedKeeper),
 		committee.NewAppModule(app.committeeKeeper, app.accountKeeper),
-		incentive.NewAppModule(app.incentiveKeeper, app.accountKeeper, app.bankKeeper, app.cdpKeeper),
+		incentive.NewAppModule(keys[incentivetypes.StoreKey], keys[paramstypes.StoreKey]),
 		evmutil.NewAppModule(app.evmutilKeeper, app.bankKeeper, app.accountKeeper),
 		savings.NewAppModule(app.savingsKeeper, app.accountKeeper, app.bankKeeper),
 		liquid.NewAppModule(app.liquidKeeper),
@@ -873,9 +845,9 @@ func NewApp(
 		bep3types.ModuleName,
 		hardtypes.ModuleName,
 		issuancetypes.ModuleName,
-		incentivetypes.ModuleName,
 		ibcexported.ModuleName,
 		// The SDK requires all modules in the order, including those without a begin blocker.
+		incentivetypes.ModuleName,
 		kavadisttypes.ModuleName,
 		swaptypes.ModuleName,
 		vestingtypes.ModuleName,
@@ -968,7 +940,7 @@ func NewApp(
 		swaptypes.ModuleName,
 		cdptypes.ModuleName, // reads market prices, so must run after pricefeed genesis
 		hardtypes.ModuleName,
-		incentivetypes.ModuleName, // reads cdp params, so must run after cdp genesis
+		incentivetypes.ModuleName,
 		committeetypes.ModuleName,
 		evmutiltypes.ModuleName,
 		earntypes.ModuleName,

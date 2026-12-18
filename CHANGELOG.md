@@ -40,9 +40,11 @@ Ref: https://keepachangelog.com/en/1.0.0/
 
 - (kavadist) Retire inflation and infrastructure payouts, revoke mint permission and remove the obsolete schedules and committee grants. Community pool multi-spend proposals remain available.
 - (community) Remove the one-time inflation switch and fund consolidation. Preserve the current staking reward rate, payout timing and fractional remainder.
+- (incentive) Stop reward accrual and close all claims without payouts. Remove Incentive committee grants and EIP-712 signing entries. Transactions that previously ran Incentive hooks may use less gas. Existing vesting and ordinary staking rewards continue.
 
 ### Client Breaking
 
+- (incentive) Remove claim transactions, queries and CLI commands. Use `{}` for Incentive in new genesis files. Historical transaction messages remain decodable.
 - (community, kavadist) Remove the two inflation switch fields from Community parameters and drop KavaDist schedules and timestamps from genesis. Use only `staking_rewards_per_second` in Community parameters and `{}` for KavaDist. Keep v0.28 genesis files with v0.28 binaries. The in-place upgrade migrates existing state.
 - (kavadist) Remove the balance and parameters queries from gRPC, REST, the CLI and the Go query client. Use Bank's `AllBalances` with the `kavadist` module account address from Auth. The retired schedules have no replacement.
 

@@ -23,7 +23,6 @@ func (k Keeper) Borrow(ctx sdk.Context, borrower sdk.AccAddress, coins sdk.Coins
 		}
 	}
 
-	// Call incentive hooks
 	existingDeposit, hasExistingDeposit := k.GetDeposit(ctx, borrower)
 	if hasExistingDeposit {
 		k.BeforeDepositModified(ctx, existingDeposit)

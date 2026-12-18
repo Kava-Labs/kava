@@ -5,29 +5,7 @@ import "gogoproto/gogo.proto";
 
 option go_package = "github.com/kava-labs/kava/x/incentive/types";
 
-// Msg defines the incentive Msg service.
-service Msg {
-  // ClaimUSDXMintingReward is a message type used to claim USDX minting rewards
-  rpc ClaimUSDXMintingReward(MsgClaimUSDXMintingReward) returns (MsgClaimUSDXMintingRewardResponse);
-
-  // ClaimHardReward is a message type used to claim Hard liquidity provider rewards
-  rpc ClaimHardReward(MsgClaimHardReward) returns (MsgClaimHardRewardResponse);
-
-  // ClaimDelegatorReward is a message type used to claim delegator rewards
-  rpc ClaimDelegatorReward(MsgClaimDelegatorReward) returns (MsgClaimDelegatorRewardResponse);
-
-  // ClaimSwapReward is a message type used to claim swap rewards
-  rpc ClaimSwapReward(MsgClaimSwapReward) returns (MsgClaimSwapRewardResponse);
-
-  // ClaimSavingsReward is a message type used to claim savings rewards
-  rpc ClaimSavingsReward(MsgClaimSavingsReward) returns (MsgClaimSavingsRewardResponse);
-
-  // ClaimEarnReward is a message type used to claim earn rewards
-  rpc ClaimEarnReward(MsgClaimEarnReward) returns (MsgClaimEarnRewardResponse);
-}
-
-// Selection is a pair of denom and multiplier name. It holds the choice of multiplier a user makes when they claim a
-// denom.
+// Selection records the denomination and multiplier chosen in a historical claim.
 message Selection {
   option (gogoproto.equal) = false;
   option (gogoproto.goproto_getters) = false;
@@ -36,7 +14,7 @@ message Selection {
   string multiplier_name = 2;
 }
 
-// MsgClaimUSDXMintingReward message type used to claim USDX minting rewards
+// MsgClaimUSDXMintingReward decodes historical claims. New claims are disabled.
 message MsgClaimUSDXMintingReward {
   option (gogoproto.equal) = false;
   option (gogoproto.goproto_getters) = false;
@@ -45,10 +23,10 @@ message MsgClaimUSDXMintingReward {
   string multiplier_name = 2;
 }
 
-// MsgClaimUSDXMintingRewardResponse defines the Msg/ClaimUSDXMintingReward response type.
+// MsgClaimUSDXMintingRewardResponse decodes historical transaction results.
 message MsgClaimUSDXMintingRewardResponse {}
 
-// MsgClaimHardReward message type used to claim Hard liquidity provider rewards
+// MsgClaimHardReward decodes historical claims. New claims are disabled.
 message MsgClaimHardReward {
   option (gogoproto.equal) = false;
   option (gogoproto.goproto_getters) = false;
@@ -60,10 +38,10 @@ message MsgClaimHardReward {
   ];
 }
 
-// MsgClaimHardRewardResponse defines the Msg/ClaimHardReward response type.
+// MsgClaimHardRewardResponse decodes historical transaction results.
 message MsgClaimHardRewardResponse {}
 
-// MsgClaimDelegatorReward message type used to claim delegator rewards
+// MsgClaimDelegatorReward decodes historical claims. New claims are disabled.
 message MsgClaimDelegatorReward {
   option (gogoproto.equal) = false;
   option (gogoproto.goproto_getters) = false;
@@ -75,10 +53,10 @@ message MsgClaimDelegatorReward {
   ];
 }
 
-// MsgClaimDelegatorRewardResponse defines the Msg/ClaimDelegatorReward response type.
+// MsgClaimDelegatorRewardResponse decodes historical transaction results.
 message MsgClaimDelegatorRewardResponse {}
 
-// MsgClaimSwapReward message type used to claim delegator rewards
+// MsgClaimSwapReward decodes historical claims. New claims are disabled.
 message MsgClaimSwapReward {
   option (gogoproto.equal) = false;
   option (gogoproto.goproto_getters) = false;
@@ -90,10 +68,10 @@ message MsgClaimSwapReward {
   ];
 }
 
-// MsgClaimSwapRewardResponse defines the Msg/ClaimSwapReward response type.
+// MsgClaimSwapRewardResponse decodes historical transaction results.
 message MsgClaimSwapRewardResponse {}
 
-// MsgClaimSavingsReward message type used to claim savings rewards
+// MsgClaimSavingsReward decodes historical claims. New claims are disabled.
 message MsgClaimSavingsReward {
   option (gogoproto.equal) = false;
   option (gogoproto.goproto_getters) = false;
@@ -105,10 +83,10 @@ message MsgClaimSavingsReward {
   ];
 }
 
-// MsgClaimSavingsRewardResponse defines the Msg/ClaimSavingsReward response type.
+// MsgClaimSavingsRewardResponse decodes historical transaction results.
 message MsgClaimSavingsRewardResponse {}
 
-// MsgClaimEarnReward message type used to claim earn rewards
+// MsgClaimEarnReward decodes historical claims. New claims are disabled.
 message MsgClaimEarnReward {
   option (gogoproto.equal) = false;
   option (gogoproto.goproto_getters) = false;
@@ -120,5 +98,5 @@ message MsgClaimEarnReward {
   ];
 }
 
-// MsgClaimEarnRewardResponse defines the Msg/ClaimEarnReward response type.
+// MsgClaimEarnRewardResponse decodes historical transaction results.
 message MsgClaimEarnRewardResponse {}

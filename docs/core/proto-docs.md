@@ -352,46 +352,8 @@
   
     - [Msg](#kava.hard.v1beta1.Msg)
   
-- [kava/incentive/v1beta1/apy.proto](#kava/incentive/v1beta1/apy.proto)
-    - [Apy](#kava.incentive.v1beta1.Apy)
-  
-- [kava/incentive/v1beta1/claims.proto](#kava/incentive/v1beta1/claims.proto)
-    - [BaseClaim](#kava.incentive.v1beta1.BaseClaim)
-    - [BaseMultiClaim](#kava.incentive.v1beta1.BaseMultiClaim)
-    - [DelegatorClaim](#kava.incentive.v1beta1.DelegatorClaim)
-    - [EarnClaim](#kava.incentive.v1beta1.EarnClaim)
-    - [HardLiquidityProviderClaim](#kava.incentive.v1beta1.HardLiquidityProviderClaim)
-    - [MultiRewardIndex](#kava.incentive.v1beta1.MultiRewardIndex)
-    - [MultiRewardIndexesProto](#kava.incentive.v1beta1.MultiRewardIndexesProto)
-    - [RewardIndex](#kava.incentive.v1beta1.RewardIndex)
-    - [RewardIndexesProto](#kava.incentive.v1beta1.RewardIndexesProto)
-    - [SavingsClaim](#kava.incentive.v1beta1.SavingsClaim)
-    - [SwapClaim](#kava.incentive.v1beta1.SwapClaim)
-    - [USDXMintingClaim](#kava.incentive.v1beta1.USDXMintingClaim)
-  
-- [kava/incentive/v1beta1/params.proto](#kava/incentive/v1beta1/params.proto)
-    - [MultiRewardPeriod](#kava.incentive.v1beta1.MultiRewardPeriod)
-    - [Multiplier](#kava.incentive.v1beta1.Multiplier)
-    - [MultipliersPerDenom](#kava.incentive.v1beta1.MultipliersPerDenom)
-    - [Params](#kava.incentive.v1beta1.Params)
-    - [RewardPeriod](#kava.incentive.v1beta1.RewardPeriod)
-  
 - [kava/incentive/v1beta1/genesis.proto](#kava/incentive/v1beta1/genesis.proto)
-    - [AccumulationTime](#kava.incentive.v1beta1.AccumulationTime)
-    - [GenesisRewardState](#kava.incentive.v1beta1.GenesisRewardState)
     - [GenesisState](#kava.incentive.v1beta1.GenesisState)
-  
-- [kava/incentive/v1beta1/query.proto](#kava/incentive/v1beta1/query.proto)
-    - [QueryApyRequest](#kava.incentive.v1beta1.QueryApyRequest)
-    - [QueryApyResponse](#kava.incentive.v1beta1.QueryApyResponse)
-    - [QueryParamsRequest](#kava.incentive.v1beta1.QueryParamsRequest)
-    - [QueryParamsResponse](#kava.incentive.v1beta1.QueryParamsResponse)
-    - [QueryRewardFactorsRequest](#kava.incentive.v1beta1.QueryRewardFactorsRequest)
-    - [QueryRewardFactorsResponse](#kava.incentive.v1beta1.QueryRewardFactorsResponse)
-    - [QueryRewardsRequest](#kava.incentive.v1beta1.QueryRewardsRequest)
-    - [QueryRewardsResponse](#kava.incentive.v1beta1.QueryRewardsResponse)
-  
-    - [Query](#kava.incentive.v1beta1.Query)
   
 - [kava/incentive/v1beta1/tx.proto](#kava/incentive/v1beta1/tx.proto)
     - [MsgClaimDelegatorReward](#kava.incentive.v1beta1.MsgClaimDelegatorReward)
@@ -407,8 +369,6 @@
     - [MsgClaimUSDXMintingReward](#kava.incentive.v1beta1.MsgClaimUSDXMintingReward)
     - [MsgClaimUSDXMintingRewardResponse](#kava.incentive.v1beta1.MsgClaimUSDXMintingRewardResponse)
     - [Selection](#kava.incentive.v1beta1.Selection)
-  
-    - [Msg](#kava.incentive.v1beta1.Msg)
   
 - [kava/issuance/v1beta1/genesis.proto](#kava/issuance/v1beta1/genesis.proto)
     - [Asset](#kava.issuance.v1beta1.Asset)
@@ -5062,356 +5022,6 @@ Msg defines the hard Msg service.
 
 
 
-<a name="kava/incentive/v1beta1/apy.proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## kava/incentive/v1beta1/apy.proto
-
-
-
-<a name="kava.incentive.v1beta1.Apy"></a>
-
-### Apy
-Apy contains the calculated APY for a given collateral type at a specific
-instant in time.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `collateral_type` | [string](#string) |  |  |
-| `apy` | [string](#string) |  |  |
-
-
-
-
-
- <!-- end messages -->
-
- <!-- end enums -->
-
- <!-- end HasExtensions -->
-
- <!-- end services -->
-
-
-
-<a name="kava/incentive/v1beta1/claims.proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## kava/incentive/v1beta1/claims.proto
-
-
-
-<a name="kava.incentive.v1beta1.BaseClaim"></a>
-
-### BaseClaim
-BaseClaim is a claim with a single reward coin types
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `owner` | [bytes](#bytes) |  |  |
-| `reward` | [cosmos.base.v1beta1.Coin](#cosmos.base.v1beta1.Coin) |  |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.BaseMultiClaim"></a>
-
-### BaseMultiClaim
-BaseMultiClaim is a claim with multiple reward coin types
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `owner` | [bytes](#bytes) |  |  |
-| `reward` | [cosmos.base.v1beta1.Coin](#cosmos.base.v1beta1.Coin) | repeated |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.DelegatorClaim"></a>
-
-### DelegatorClaim
-DelegatorClaim stores delegation rewards that can be claimed by owner
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `base_claim` | [BaseMultiClaim](#kava.incentive.v1beta1.BaseMultiClaim) |  |  |
-| `reward_indexes` | [MultiRewardIndex](#kava.incentive.v1beta1.MultiRewardIndex) | repeated |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.EarnClaim"></a>
-
-### EarnClaim
-EarnClaim stores the earn rewards that can be claimed by owner
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `base_claim` | [BaseMultiClaim](#kava.incentive.v1beta1.BaseMultiClaim) |  |  |
-| `reward_indexes` | [MultiRewardIndex](#kava.incentive.v1beta1.MultiRewardIndex) | repeated |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.HardLiquidityProviderClaim"></a>
-
-### HardLiquidityProviderClaim
-HardLiquidityProviderClaim stores the hard liquidity provider rewards that can be claimed by owner
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `base_claim` | [BaseMultiClaim](#kava.incentive.v1beta1.BaseMultiClaim) |  |  |
-| `supply_reward_indexes` | [MultiRewardIndex](#kava.incentive.v1beta1.MultiRewardIndex) | repeated |  |
-| `borrow_reward_indexes` | [MultiRewardIndex](#kava.incentive.v1beta1.MultiRewardIndex) | repeated |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.MultiRewardIndex"></a>
-
-### MultiRewardIndex
-MultiRewardIndex stores reward accumulation information on multiple reward types
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `collateral_type` | [string](#string) |  |  |
-| `reward_indexes` | [RewardIndex](#kava.incentive.v1beta1.RewardIndex) | repeated |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.MultiRewardIndexesProto"></a>
-
-### MultiRewardIndexesProto
-MultiRewardIndexesProto defines a Protobuf wrapper around a MultiRewardIndexes slice
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `multi_reward_indexes` | [MultiRewardIndex](#kava.incentive.v1beta1.MultiRewardIndex) | repeated |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.RewardIndex"></a>
-
-### RewardIndex
-RewardIndex stores reward accumulation information
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `collateral_type` | [string](#string) |  |  |
-| `reward_factor` | [bytes](#bytes) |  |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.RewardIndexesProto"></a>
-
-### RewardIndexesProto
-RewardIndexesProto defines a Protobuf wrapper around a RewardIndexes slice
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `reward_indexes` | [RewardIndex](#kava.incentive.v1beta1.RewardIndex) | repeated |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.SavingsClaim"></a>
-
-### SavingsClaim
-SavingsClaim stores the savings rewards that can be claimed by owner
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `base_claim` | [BaseMultiClaim](#kava.incentive.v1beta1.BaseMultiClaim) |  |  |
-| `reward_indexes` | [MultiRewardIndex](#kava.incentive.v1beta1.MultiRewardIndex) | repeated |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.SwapClaim"></a>
-
-### SwapClaim
-SwapClaim stores the swap rewards that can be claimed by owner
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `base_claim` | [BaseMultiClaim](#kava.incentive.v1beta1.BaseMultiClaim) |  |  |
-| `reward_indexes` | [MultiRewardIndex](#kava.incentive.v1beta1.MultiRewardIndex) | repeated |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.USDXMintingClaim"></a>
-
-### USDXMintingClaim
-USDXMintingClaim is for USDX minting rewards
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `base_claim` | [BaseClaim](#kava.incentive.v1beta1.BaseClaim) |  |  |
-| `reward_indexes` | [RewardIndex](#kava.incentive.v1beta1.RewardIndex) | repeated |  |
-
-
-
-
-
- <!-- end messages -->
-
- <!-- end enums -->
-
- <!-- end HasExtensions -->
-
- <!-- end services -->
-
-
-
-<a name="kava/incentive/v1beta1/params.proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## kava/incentive/v1beta1/params.proto
-
-
-
-<a name="kava.incentive.v1beta1.MultiRewardPeriod"></a>
-
-### MultiRewardPeriod
-MultiRewardPeriod supports multiple reward types
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `active` | [bool](#bool) |  |  |
-| `collateral_type` | [string](#string) |  |  |
-| `start` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  |  |
-| `end` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  |  |
-| `rewards_per_second` | [cosmos.base.v1beta1.Coin](#cosmos.base.v1beta1.Coin) | repeated |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.Multiplier"></a>
-
-### Multiplier
-Multiplier amount the claim rewards get increased by, along with how long the claim rewards are locked
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `name` | [string](#string) |  |  |
-| `months_lockup` | [int64](#int64) |  |  |
-| `factor` | [bytes](#bytes) |  |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.MultipliersPerDenom"></a>
-
-### MultipliersPerDenom
-MultipliersPerDenom is a map of denoms to a set of multipliers
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `denom` | [string](#string) |  |  |
-| `multipliers` | [Multiplier](#kava.incentive.v1beta1.Multiplier) | repeated |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.Params"></a>
-
-### Params
-Params
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `usdx_minting_reward_periods` | [RewardPeriod](#kava.incentive.v1beta1.RewardPeriod) | repeated |  |
-| `hard_supply_reward_periods` | [MultiRewardPeriod](#kava.incentive.v1beta1.MultiRewardPeriod) | repeated |  |
-| `hard_borrow_reward_periods` | [MultiRewardPeriod](#kava.incentive.v1beta1.MultiRewardPeriod) | repeated |  |
-| `delegator_reward_periods` | [MultiRewardPeriod](#kava.incentive.v1beta1.MultiRewardPeriod) | repeated |  |
-| `swap_reward_periods` | [MultiRewardPeriod](#kava.incentive.v1beta1.MultiRewardPeriod) | repeated |  |
-| `claim_multipliers` | [MultipliersPerDenom](#kava.incentive.v1beta1.MultipliersPerDenom) | repeated |  |
-| `claim_end` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  |  |
-| `savings_reward_periods` | [MultiRewardPeriod](#kava.incentive.v1beta1.MultiRewardPeriod) | repeated |  |
-| `earn_reward_periods` | [MultiRewardPeriod](#kava.incentive.v1beta1.MultiRewardPeriod) | repeated |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.RewardPeriod"></a>
-
-### RewardPeriod
-RewardPeriod stores the state of an ongoing reward
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `active` | [bool](#bool) |  |  |
-| `collateral_type` | [string](#string) |  |  |
-| `start` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  |  |
-| `end` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  |  |
-| `rewards_per_second` | [cosmos.base.v1beta1.Coin](#cosmos.base.v1beta1.Coin) |  |  |
-
-
-
-
-
- <!-- end messages -->
-
- <!-- end enums -->
-
- <!-- end HasExtensions -->
-
- <!-- end services -->
-
-
-
 <a name="kava/incentive/v1beta1/genesis.proto"></a>
 <p align="right"><a href="#top">Top</a></p>
 
@@ -5419,60 +5029,10 @@ RewardPeriod stores the state of an ongoing reward
 
 
 
-<a name="kava.incentive.v1beta1.AccumulationTime"></a>
-
-### AccumulationTime
-AccumulationTime stores the previous reward distribution time and its corresponding collateral type
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `collateral_type` | [string](#string) |  |  |
-| `previous_accumulation_time` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.GenesisRewardState"></a>
-
-### GenesisRewardState
-GenesisRewardState groups together the global state for a particular reward so it can be exported in genesis.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `accumulation_times` | [AccumulationTime](#kava.incentive.v1beta1.AccumulationTime) | repeated |  |
-| `multi_reward_indexes` | [MultiRewardIndex](#kava.incentive.v1beta1.MultiRewardIndex) | repeated |  |
-
-
-
-
-
-
 <a name="kava.incentive.v1beta1.GenesisState"></a>
 
 ### GenesisState
-GenesisState is the state that must be provided at genesis.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `params` | [Params](#kava.incentive.v1beta1.Params) |  |  |
-| `usdx_reward_state` | [GenesisRewardState](#kava.incentive.v1beta1.GenesisRewardState) |  |  |
-| `hard_supply_reward_state` | [GenesisRewardState](#kava.incentive.v1beta1.GenesisRewardState) |  |  |
-| `hard_borrow_reward_state` | [GenesisRewardState](#kava.incentive.v1beta1.GenesisRewardState) |  |  |
-| `delegator_reward_state` | [GenesisRewardState](#kava.incentive.v1beta1.GenesisRewardState) |  |  |
-| `swap_reward_state` | [GenesisRewardState](#kava.incentive.v1beta1.GenesisRewardState) |  |  |
-| `usdx_minting_claims` | [USDXMintingClaim](#kava.incentive.v1beta1.USDXMintingClaim) | repeated |  |
-| `hard_liquidity_provider_claims` | [HardLiquidityProviderClaim](#kava.incentive.v1beta1.HardLiquidityProviderClaim) | repeated |  |
-| `delegator_claims` | [DelegatorClaim](#kava.incentive.v1beta1.DelegatorClaim) | repeated |  |
-| `swap_claims` | [SwapClaim](#kava.incentive.v1beta1.SwapClaim) | repeated |  |
-| `savings_reward_state` | [GenesisRewardState](#kava.incentive.v1beta1.GenesisRewardState) |  |  |
-| `savings_claims` | [SavingsClaim](#kava.incentive.v1beta1.SavingsClaim) | repeated |  |
-| `earn_reward_state` | [GenesisRewardState](#kava.incentive.v1beta1.GenesisRewardState) |  |  |
-| `earn_claims` | [EarnClaim](#kava.incentive.v1beta1.EarnClaim) | repeated |  |
+GenesisState is empty after the retirement of Incentive.
 
 
 
@@ -5483,153 +5043,6 @@ GenesisState is the state that must be provided at genesis.
  <!-- end enums -->
 
  <!-- end HasExtensions -->
-
- <!-- end services -->
-
-
-
-<a name="kava/incentive/v1beta1/query.proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## kava/incentive/v1beta1/query.proto
-
-
-
-<a name="kava.incentive.v1beta1.QueryApyRequest"></a>
-
-### QueryApyRequest
-QueryApysRequest is the request type for the Query/Apys RPC method.
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.QueryApyResponse"></a>
-
-### QueryApyResponse
-QueryApysResponse is the response type for the Query/Apys RPC method.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `earn` | [Apy](#kava.incentive.v1beta1.Apy) | repeated |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.QueryParamsRequest"></a>
-
-### QueryParamsRequest
-QueryParamsRequest is the request type for the Query/Params RPC method.
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.QueryParamsResponse"></a>
-
-### QueryParamsResponse
-QueryParamsResponse is the response type for the Query/Params RPC method.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `params` | [Params](#kava.incentive.v1beta1.Params) |  |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.QueryRewardFactorsRequest"></a>
-
-### QueryRewardFactorsRequest
-QueryRewardFactorsRequest is the request type for the Query/RewardFactors RPC method.
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.QueryRewardFactorsResponse"></a>
-
-### QueryRewardFactorsResponse
-QueryRewardFactorsResponse is the response type for the Query/RewardFactors RPC method.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `usdx_minting_reward_factors` | [RewardIndex](#kava.incentive.v1beta1.RewardIndex) | repeated |  |
-| `hard_supply_reward_factors` | [MultiRewardIndex](#kava.incentive.v1beta1.MultiRewardIndex) | repeated |  |
-| `hard_borrow_reward_factors` | [MultiRewardIndex](#kava.incentive.v1beta1.MultiRewardIndex) | repeated |  |
-| `delegator_reward_factors` | [MultiRewardIndex](#kava.incentive.v1beta1.MultiRewardIndex) | repeated |  |
-| `swap_reward_factors` | [MultiRewardIndex](#kava.incentive.v1beta1.MultiRewardIndex) | repeated |  |
-| `savings_reward_factors` | [MultiRewardIndex](#kava.incentive.v1beta1.MultiRewardIndex) | repeated |  |
-| `earn_reward_factors` | [MultiRewardIndex](#kava.incentive.v1beta1.MultiRewardIndex) | repeated |  |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.QueryRewardsRequest"></a>
-
-### QueryRewardsRequest
-QueryRewardsRequest is the request type for the Query/Rewards RPC method.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `owner` | [string](#string) |  | owner is the address of the user to query rewards for. |
-| `reward_type` | [string](#string) |  | reward_type is the type of reward to query rewards for, e.g. hard, earn, swap. |
-| `unsynchronized` | [bool](#bool) |  | unsynchronized is a flag to query rewards that are not simulated for reward synchronized for the current block. |
-
-
-
-
-
-
-<a name="kava.incentive.v1beta1.QueryRewardsResponse"></a>
-
-### QueryRewardsResponse
-QueryRewardsResponse is the response type for the Query/Rewards RPC method.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `usdx_minting_claims` | [USDXMintingClaim](#kava.incentive.v1beta1.USDXMintingClaim) | repeated |  |
-| `hard_liquidity_provider_claims` | [HardLiquidityProviderClaim](#kava.incentive.v1beta1.HardLiquidityProviderClaim) | repeated |  |
-| `delegator_claims` | [DelegatorClaim](#kava.incentive.v1beta1.DelegatorClaim) | repeated |  |
-| `swap_claims` | [SwapClaim](#kava.incentive.v1beta1.SwapClaim) | repeated |  |
-| `savings_claims` | [SavingsClaim](#kava.incentive.v1beta1.SavingsClaim) | repeated |  |
-| `earn_claims` | [EarnClaim](#kava.incentive.v1beta1.EarnClaim) | repeated |  |
-
-
-
-
-
- <!-- end messages -->
-
- <!-- end enums -->
-
- <!-- end HasExtensions -->
-
-
-<a name="kava.incentive.v1beta1.Query"></a>
-
-### Query
-Query defines the gRPC querier service for incentive module.
-
-| Method Name | Request Type | Response Type | Description | HTTP Verb | Endpoint |
-| ----------- | ------------ | ------------- | ------------| ------- | -------- |
-| `Params` | [QueryParamsRequest](#kava.incentive.v1beta1.QueryParamsRequest) | [QueryParamsResponse](#kava.incentive.v1beta1.QueryParamsResponse) | Params queries module params. | GET|/kava/incentive/v1beta1/params|
-| `Rewards` | [QueryRewardsRequest](#kava.incentive.v1beta1.QueryRewardsRequest) | [QueryRewardsResponse](#kava.incentive.v1beta1.QueryRewardsResponse) | Rewards queries reward information for a given user. | GET|/kava/incentive/v1beta1/rewards|
-| `RewardFactors` | [QueryRewardFactorsRequest](#kava.incentive.v1beta1.QueryRewardFactorsRequest) | [QueryRewardFactorsResponse](#kava.incentive.v1beta1.QueryRewardFactorsResponse) | Rewards queries the reward factors. | GET|/kava/incentive/v1beta1/reward_factors|
-| `Apy` | [QueryApyRequest](#kava.incentive.v1beta1.QueryApyRequest) | [QueryApyResponse](#kava.incentive.v1beta1.QueryApyResponse) | Apy queries incentive reward apy for a reward. | GET|/kava/incentive/v1beta1/apy|
 
  <!-- end services -->
 
@@ -5645,7 +5058,7 @@ Query defines the gRPC querier service for incentive module.
 <a name="kava.incentive.v1beta1.MsgClaimDelegatorReward"></a>
 
 ### MsgClaimDelegatorReward
-MsgClaimDelegatorReward message type used to claim delegator rewards
+MsgClaimDelegatorReward decodes historical claims. New claims are disabled.
 
 
 | Field | Type | Label | Description |
@@ -5661,7 +5074,7 @@ MsgClaimDelegatorReward message type used to claim delegator rewards
 <a name="kava.incentive.v1beta1.MsgClaimDelegatorRewardResponse"></a>
 
 ### MsgClaimDelegatorRewardResponse
-MsgClaimDelegatorRewardResponse defines the Msg/ClaimDelegatorReward response type.
+MsgClaimDelegatorRewardResponse decodes historical transaction results.
 
 
 
@@ -5671,7 +5084,7 @@ MsgClaimDelegatorRewardResponse defines the Msg/ClaimDelegatorReward response ty
 <a name="kava.incentive.v1beta1.MsgClaimEarnReward"></a>
 
 ### MsgClaimEarnReward
-MsgClaimEarnReward message type used to claim earn rewards
+MsgClaimEarnReward decodes historical claims. New claims are disabled.
 
 
 | Field | Type | Label | Description |
@@ -5687,7 +5100,7 @@ MsgClaimEarnReward message type used to claim earn rewards
 <a name="kava.incentive.v1beta1.MsgClaimEarnRewardResponse"></a>
 
 ### MsgClaimEarnRewardResponse
-MsgClaimEarnRewardResponse defines the Msg/ClaimEarnReward response type.
+MsgClaimEarnRewardResponse decodes historical transaction results.
 
 
 
@@ -5697,7 +5110,7 @@ MsgClaimEarnRewardResponse defines the Msg/ClaimEarnReward response type.
 <a name="kava.incentive.v1beta1.MsgClaimHardReward"></a>
 
 ### MsgClaimHardReward
-MsgClaimHardReward message type used to claim Hard liquidity provider rewards
+MsgClaimHardReward decodes historical claims. New claims are disabled.
 
 
 | Field | Type | Label | Description |
@@ -5713,7 +5126,7 @@ MsgClaimHardReward message type used to claim Hard liquidity provider rewards
 <a name="kava.incentive.v1beta1.MsgClaimHardRewardResponse"></a>
 
 ### MsgClaimHardRewardResponse
-MsgClaimHardRewardResponse defines the Msg/ClaimHardReward response type.
+MsgClaimHardRewardResponse decodes historical transaction results.
 
 
 
@@ -5723,7 +5136,7 @@ MsgClaimHardRewardResponse defines the Msg/ClaimHardReward response type.
 <a name="kava.incentive.v1beta1.MsgClaimSavingsReward"></a>
 
 ### MsgClaimSavingsReward
-MsgClaimSavingsReward message type used to claim savings rewards
+MsgClaimSavingsReward decodes historical claims. New claims are disabled.
 
 
 | Field | Type | Label | Description |
@@ -5739,7 +5152,7 @@ MsgClaimSavingsReward message type used to claim savings rewards
 <a name="kava.incentive.v1beta1.MsgClaimSavingsRewardResponse"></a>
 
 ### MsgClaimSavingsRewardResponse
-MsgClaimSavingsRewardResponse defines the Msg/ClaimSavingsReward response type.
+MsgClaimSavingsRewardResponse decodes historical transaction results.
 
 
 
@@ -5749,7 +5162,7 @@ MsgClaimSavingsRewardResponse defines the Msg/ClaimSavingsReward response type.
 <a name="kava.incentive.v1beta1.MsgClaimSwapReward"></a>
 
 ### MsgClaimSwapReward
-MsgClaimSwapReward message type used to claim delegator rewards
+MsgClaimSwapReward decodes historical claims. New claims are disabled.
 
 
 | Field | Type | Label | Description |
@@ -5765,7 +5178,7 @@ MsgClaimSwapReward message type used to claim delegator rewards
 <a name="kava.incentive.v1beta1.MsgClaimSwapRewardResponse"></a>
 
 ### MsgClaimSwapRewardResponse
-MsgClaimSwapRewardResponse defines the Msg/ClaimSwapReward response type.
+MsgClaimSwapRewardResponse decodes historical transaction results.
 
 
 
@@ -5775,7 +5188,7 @@ MsgClaimSwapRewardResponse defines the Msg/ClaimSwapReward response type.
 <a name="kava.incentive.v1beta1.MsgClaimUSDXMintingReward"></a>
 
 ### MsgClaimUSDXMintingReward
-MsgClaimUSDXMintingReward message type used to claim USDX minting rewards
+MsgClaimUSDXMintingReward decodes historical claims. New claims are disabled.
 
 
 | Field | Type | Label | Description |
@@ -5791,7 +5204,7 @@ MsgClaimUSDXMintingReward message type used to claim USDX minting rewards
 <a name="kava.incentive.v1beta1.MsgClaimUSDXMintingRewardResponse"></a>
 
 ### MsgClaimUSDXMintingRewardResponse
-MsgClaimUSDXMintingRewardResponse defines the Msg/ClaimUSDXMintingReward response type.
+MsgClaimUSDXMintingRewardResponse decodes historical transaction results.
 
 
 
@@ -5801,8 +5214,7 @@ MsgClaimUSDXMintingRewardResponse defines the Msg/ClaimUSDXMintingReward respons
 <a name="kava.incentive.v1beta1.Selection"></a>
 
 ### Selection
-Selection is a pair of denom and multiplier name. It holds the choice of multiplier a user makes when they claim a
-denom.
+Selection records the denomination and multiplier chosen in a historical claim.
 
 
 | Field | Type | Label | Description |
@@ -5819,21 +5231,6 @@ denom.
  <!-- end enums -->
 
  <!-- end HasExtensions -->
-
-
-<a name="kava.incentive.v1beta1.Msg"></a>
-
-### Msg
-Msg defines the incentive Msg service.
-
-| Method Name | Request Type | Response Type | Description | HTTP Verb | Endpoint |
-| ----------- | ------------ | ------------- | ------------| ------- | -------- |
-| `ClaimUSDXMintingReward` | [MsgClaimUSDXMintingReward](#kava.incentive.v1beta1.MsgClaimUSDXMintingReward) | [MsgClaimUSDXMintingRewardResponse](#kava.incentive.v1beta1.MsgClaimUSDXMintingRewardResponse) | ClaimUSDXMintingReward is a message type used to claim USDX minting rewards | |
-| `ClaimHardReward` | [MsgClaimHardReward](#kava.incentive.v1beta1.MsgClaimHardReward) | [MsgClaimHardRewardResponse](#kava.incentive.v1beta1.MsgClaimHardRewardResponse) | ClaimHardReward is a message type used to claim Hard liquidity provider rewards | |
-| `ClaimDelegatorReward` | [MsgClaimDelegatorReward](#kava.incentive.v1beta1.MsgClaimDelegatorReward) | [MsgClaimDelegatorRewardResponse](#kava.incentive.v1beta1.MsgClaimDelegatorRewardResponse) | ClaimDelegatorReward is a message type used to claim delegator rewards | |
-| `ClaimSwapReward` | [MsgClaimSwapReward](#kava.incentive.v1beta1.MsgClaimSwapReward) | [MsgClaimSwapRewardResponse](#kava.incentive.v1beta1.MsgClaimSwapRewardResponse) | ClaimSwapReward is a message type used to claim swap rewards | |
-| `ClaimSavingsReward` | [MsgClaimSavingsReward](#kava.incentive.v1beta1.MsgClaimSavingsReward) | [MsgClaimSavingsRewardResponse](#kava.incentive.v1beta1.MsgClaimSavingsRewardResponse) | ClaimSavingsReward is a message type used to claim savings rewards | |
-| `ClaimEarnReward` | [MsgClaimEarnReward](#kava.incentive.v1beta1.MsgClaimEarnReward) | [MsgClaimEarnRewardResponse](#kava.incentive.v1beta1.MsgClaimEarnRewardResponse) | ClaimEarnReward is a message type used to claim earn rewards | |
 
  <!-- end services -->
 

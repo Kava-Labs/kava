@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	community "github.com/kava-labs/kava/x/community/types"
+	incentive "github.com/kava-labs/kava/x/incentive/types"
 	kavadist "github.com/kava-labs/kava/x/kavadist/types"
 )
 
@@ -48,6 +49,19 @@ func TestRewardSchemas(t *testing.T) {
 	checkReserved(params, 3, "upgrade_time_set_staking_rewards_per_second")
 	checkReserved(genesis, 1, "params")
 	checkReserved(genesis, 2, "previous_block_time")
+
+	for _, file := range []string{"apy", "claims", "params", "query"} {
+		require.Nil(t, proto.FileDescriptor("kava/incentive/v1beta1/"+file+".proto"))
+	}
+	_, retired := descriptor.ForMessage(&incentive.GenesisState{})
+	require.Empty(t, retired.Field)
+	for i, name := range []string{
+		"params", "usdx_reward_state", "hard_supply_reward_state", "hard_borrow_reward_state",
+		"delegator_reward_state", "swap_reward_state", "usdx_minting_claims", "hard_liquidity_provider_claims",
+		"delegator_claims", "swap_claims", "savings_reward_state", "savings_claims", "earn_reward_state", "earn_claims",
+	} {
+		checkReserved(retired, int32(i+1), name)
+	}
 }
 
 func TestStoredCommunityUpdateParams(t *testing.T) {

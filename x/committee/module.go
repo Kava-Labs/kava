@@ -22,7 +22,7 @@ import (
 )
 
 // ConsensusVersion defines the current module consensus version.
-const ConsensusVersion = 2
+const ConsensusVersion = 3
 
 var (
 	_ module.AppModule      = AppModule{}
@@ -113,6 +113,10 @@ func (am AppModule) RegisterServices(cfg module.Configurator) {
 	types.RegisterQueryServer(cfg.QueryServer(), keeper.NewQueryServerImpl(am.keeper))
 	if err := cfg.RegisterMigration(types.ModuleName, 1, am.migrate1to2); err != nil {
 		panic(fmt.Errorf("register committee migration 1 to 2: %w", err))
+	}
+	const versionBeforeIncentiveRemoval = 2
+	if err := cfg.RegisterMigration(types.ModuleName, versionBeforeIncentiveRemoval, am.migrate2to3); err != nil {
+		panic(fmt.Errorf("register committee migration 2 to 3: %w", err))
 	}
 }
 
