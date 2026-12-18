@@ -15,7 +15,11 @@ lint:
 breaking:
   use:
     - FILE
-  # v0.29 retires both KavaDist queries. Remove once the comparison base includes the deletion.
+  # Remove once the comparison base includes the v0.29 reward retirement.
   ignore_only:
     FILE_NO_DELETE:
+      - kava/kavadist/v1beta1/params.proto
       - kava/kavadist/v1beta1/query.proto
+    FIELD_NO_DELETE:
+      - kava/community/v1beta1/params.proto
+      - kava/kavadist/v1beta1/genesis.proto

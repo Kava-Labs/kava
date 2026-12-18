@@ -19,7 +19,10 @@ retrieve every denomination. Use a pre-upgrade node for historical schedules.
 Consensus version 2 removes inflation, infrastructure payouts and block
 events. The migration deletes the module's clock and parameter subspace
 and revokes mint permission. The `kavadist` and `kava-fund` accounts keep
-their balances. Importing an older genesis discards the schedules and
-revokes any imported mint permission on `kavadist`.
+their balances.
+
+The v0.29 genesis entry is `"kavadist": {}`. Auth and Bank hold the accounts
+and balances. Both module accounts have no permissions. Use v0.28 binaries
+for v0.28 genesis files.
 
 Community-funded staking rewards are paid by `x/community`.

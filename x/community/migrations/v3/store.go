@@ -6,6 +6,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/codec"
 	storetypes "github.com/cosmos/cosmos-sdk/store/types"
 
+	legacy "github.com/kava-labs/kava/x/community/migrations/internal/v2"
 	"github.com/kava-labs/kava/x/community/types"
 )
 
@@ -16,11 +17,11 @@ func MigrateStore(store storetypes.KVStore, cdc codec.BinaryCodec) error {
 	if bz == nil {
 		return fmt.Errorf("missing community parameters")
 	}
-	var params types.Params
-	if err := cdc.Unmarshal(bz, &params); err != nil {
+	var old legacy.Params
+	if err := cdc.Unmarshal(bz, &old); err != nil {
 		return fmt.Errorf("decode community parameters: %w", err)
 	}
-	params = params.WithoutInflationSwitch()
+	params := types.NewParams(old.StakingRewardsPerSecond)
 	if err := params.Validate(); err != nil {
 		return fmt.Errorf("validate community parameters: %w", err)
 	}

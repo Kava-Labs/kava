@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kava-labs/kava/app"
+	legacy "github.com/kava-labs/kava/x/community/migrations/internal/v2"
 	v3 "github.com/kava-labs/kava/x/community/migrations/v3"
 	"github.com/kava-labs/kava/x/community/types"
 )
@@ -28,13 +29,16 @@ func TestMigrateStore(t *testing.T) {
 		{"pending", time.Unix(1800000000, 0).UTC()},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			params := types.NewParams(tc.switchTime, rate, sdkmath.LegacyNewDec(12345))
+			params := legacy.Params{
+				UpgradeTimeDisableInflation:           tc.switchTime,
+				StakingRewardsPerSecond:               rate,
+				UpgradeTimeSetStakingRewardsPerSecond: sdkmath.LegacyNewDec(12345),
+			}
 			store.Set(types.ParamsKey, cdc.MustMarshal(&params))
 
 			require.NoError(t, v3.MigrateStore(store, cdc))
-			var got types.Params
-			cdc.MustUnmarshal(store.Get(types.ParamsKey), &got)
-			require.Equal(t, types.NewParams(time.Time{}, rate, sdkmath.LegacyZeroDec()), got)
+			want := types.NewParams(rate)
+			require.Equal(t, cdc.MustMarshal(&want), store.Get(types.ParamsKey))
 			require.False(t, store.Has(types.StakingRewardsStateKey))
 
 			after := store.Get(types.ParamsKey)
@@ -52,8 +56,8 @@ func TestMigrateStoreRejectsInvalidParams(t *testing.T) {
 	require.Error(t, v3.MigrateStore(store, cdc))
 	require.False(t, store.Has(types.ParamsKey))
 
-	invalid := types.NewParams(time.Time{}, sdkmath.LegacyNewDec(-1), sdkmath.LegacyNewDec(2))
-	for _, bz := range [][]byte{{0xff}, cdc.MustMarshal(&invalid)} {
+	invalid := legacy.Params{StakingRewardsPerSecond: sdkmath.LegacyNewDec(-1)}
+	for _, bz := range [][]byte{{0xff}, {0x1a, 0x01, '0'}, cdc.MustMarshal(&invalid)} {
 		store.Set(types.ParamsKey, bz)
 		require.Error(t, v3.MigrateStore(store, cdc))
 		require.Equal(t, bz, store.Get(types.ParamsKey))

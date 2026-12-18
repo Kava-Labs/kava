@@ -29,15 +29,23 @@ func TestRetiredParamsPermissions(t *testing.T) {
 			}},
 			&types.SoftwareUpgradePermission{},
 		}, sdk.OneDec(), time.Hour, types.TALLY_OPTION_DEADLINE, sdk.OneDec(), "hard")
-	// Pack the original before importing it, as a proposal queued on v1.
+	// A v1 proposal can still decode, but cannot restore a retired grant.
 	change := types.MustNewCommitteeChangeProposal("Restore", "Restore the old committee", com)
 	gs := types.NewGenesisState(1, []types.Committee{com}, nil, nil)
-	committee.InitGenesis(ctx, keeper, gs)
+	require.ErrorContains(t, gs.Validate(), "kavadist parameters are retired")
+	require.ErrorContains(t, committee.AppModuleBasic{}.ValidateGenesis(
+		a.AppCodec(), nil, a.AppCodec().MustMarshalJSON(gs)), "kavadist parameters are retired")
+	require.Panics(t, func() { committee.InitGenesis(ctx, keeper, gs) })
+	require.Empty(t, keeper.GetCommittees(ctx))
+
 	want := []types.Permission{
 		&types.TextPermission{},
 		&types.ParamsChangePermission{AllowedParamsChanges: types.AllowedParamsChanges{other}},
 		&types.SoftwareUpgradePermission{},
 	}
+	com.SetPermissions(want)
+	clean := types.NewGenesisState(1, []types.Committee{com}, nil, nil)
+	committee.InitGenesis(ctx, keeper, clean)
 	require.Equal(t, want, committee.ExportGenesis(ctx, keeper).GetCommittees()[0].GetPermissions())
 
 	// Reload the proposal to exercise the stored Any rather than its cached value.

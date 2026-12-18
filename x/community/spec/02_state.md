@@ -6,9 +6,10 @@ order: 2
 
 ## Parameters and Genesis State
 
-`Params` holds the current [staking reward rate](05_params.md). Importing
-older genesis files and migrating to Community version 3 both clear the two
-retired switch fields and preserve the rate and staking rewards state.
+`Params` holds the current [staking reward rate](05_params.md). The in-place
+migration to Community version 3 reads the previous binary parameters and
+writes only the rate. The last accumulation time and fractional carry stay
+unchanged. Use v0.28 binaries for v0.28 genesis files.
 
 `GenesisState` defines the state that must be persisted when the blockchain
 stops/restarts in order for normal function of the module to resume. It contains

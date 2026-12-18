@@ -18,9 +18,6 @@ func InitGenesis(ctx sdk.Context, keeper keeper.Keeper, gs *types.GenesisState) 
 	keeper.SetNextProposalID(ctx, gs.NextProposalID)
 
 	for _, com := range gs.GetCommittees() {
-		if permissions, changed := withoutKavaDist(com); changed {
-			com.SetPermissions(permissions)
-		}
 		keeper.SetCommittee(ctx, com)
 	}
 	for _, p := range gs.Proposals {

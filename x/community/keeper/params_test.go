@@ -2,7 +2,6 @@ package keeper_test
 
 import (
 	"testing"
-	"time"
 
 	sdkmath "cosmossdk.io/math"
 	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
@@ -43,8 +42,7 @@ func (suite *StoreTestSuite) TestGetSetParams() {
 	})
 
 	suite.Run("set params cannot store invalid params", func() {
-		invalid := types.DefaultParams()
-		invalid.UpgradeTimeDisableInflation = time.Unix(1800000000, 0)
+		invalid := types.NewParams(sdkmath.LegacyNewDec(-1))
 		suite.Panics(func() {
 			suite.Keeper.SetParams(suite.Ctx, invalid)
 		})

@@ -18,7 +18,7 @@ func DefaultGenesisState() GenesisState {
 
 // Validate checks the params are valid
 func (gs GenesisState) Validate() error {
-	if err := gs.Params.WithoutInflationSwitch().Validate(); err != nil {
+	if err := gs.Params.Validate(); err != nil {
 		return err
 	}
 

@@ -57,7 +57,7 @@ func (AppModuleBasic) DefaultGenesis(cdc codec.JSONCodec) json.RawMessage {
 	return cdc.MustMarshalJSON(types.DefaultGenesisState())
 }
 
-// ValidateGenesis checks that the legacy payload can be decoded.
+// ValidateGenesis rejects removed schedules and clock fields.
 func (AppModuleBasic) ValidateGenesis(cdc codec.JSONCodec, _ client.TxEncodingConfig, bz json.RawMessage) error {
 	var genState types.GenesisState
 	if err := cdc.UnmarshalJSON(bz, &genState); err != nil {
@@ -113,25 +113,24 @@ func (am AppModule) RegisterServices(cfg module.Configurator) {
 // RegisterInvariants registers kavadist module's invariants.
 func (am AppModule) RegisterInvariants(_ sdk.InvariantRegistry) {}
 
-// InitGenesis accepts legacy exports but never reinstates inflation state.
+// InitGenesis creates both module accounts and checks accounts restored by x/auth.
 func (am AppModule) InitGenesis(ctx sdk.Context, cdc codec.JSONCodec, gs json.RawMessage) []abci.ValidatorUpdate {
 	var genState types.GenesisState
 	cdc.MustUnmarshalJSON(gs, &genState)
 
-	// Fresh chains need both module accounts. Older exports may have already
-	// restored the KavaDist account with a mint permission via x/auth.
 	for _, name := range []string{types.KavaDistMacc, types.FundModuleAccount} {
-		if am.accountKeeper.GetModuleAccount(ctx, name) == nil {
-			panic(fmt.Sprintf("%s module account has not been set", name))
+		acc := am.accountKeeper.GetModuleAccount(ctx, name)
+		if acc == nil || acc.GetName() != name {
+			panic(fmt.Sprintf("missing or invalid %s module account", name))
 		}
-	}
-	if err := v2.RevokeMinter(ctx, am.accountKeeper); err != nil {
-		panic(err)
+		if err := am.accountKeeper.ValidatePermissions(acc); err != nil {
+			panic(fmt.Errorf("%s: %w", name, err))
+		}
 	}
 	return []abci.ValidatorUpdate{}
 }
 
-// ExportGenesis preserves the genesis schema without exporting obsolete schedules.
+// ExportGenesis returns the empty KavaDist genesis. Auth and Bank export the accounts and balances.
 func (am AppModule) ExportGenesis(_ sdk.Context, cdc codec.JSONCodec) json.RawMessage {
 	return am.DefaultGenesis(cdc)
 }

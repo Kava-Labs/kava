@@ -1086,8 +1086,8 @@ func (app *App) InitChainer(ctx sdk.Context, req abci.RequestInitChain) abci.Res
 		panic(err)
 	}
 
-	// The SDK skips absent modules. Even a partial genesis may import the
-	// legacy KavaDist minter via x/auth, so always run its account cleanup.
+	// The SDK skips absent modules. Always check the permissions of KavaDist
+	// accounts restored by x/auth, even for a partial genesis.
 	if genesisState[kavadisttypes.ModuleName] == nil {
 		genesisState[kavadisttypes.ModuleName] = kavadist.AppModuleBasic{}.DefaultGenesis(app.appCodec)
 	}

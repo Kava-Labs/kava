@@ -43,6 +43,7 @@ Ref: https://keepachangelog.com/en/1.0.0/
 
 ### Client Breaking
 
+- (community, kavadist) Remove the two inflation switch fields from Community parameters and drop KavaDist schedules and timestamps from genesis. Use only `staking_rewards_per_second` in Community parameters and `{}` for KavaDist. Keep v0.28 genesis files with v0.28 binaries. The in-place upgrade migrates existing state.
 - (kavadist) Remove the balance and parameters queries from gRPC, REST, the CLI and the Go query client. Use Bank's `AllBalances` with the `kavadist` module account address from Auth. The retired schedules have no replacement.
 
 ## [v0.28.0]
