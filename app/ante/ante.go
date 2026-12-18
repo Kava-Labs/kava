@@ -15,17 +15,7 @@ import (
 	ibckeeper "github.com/cosmos/ibc-go/v7/modules/core/keeper"
 	evmante "github.com/evmos/ethermint/app/ante"
 	evmtypes "github.com/evmos/ethermint/x/evm/types"
-
-	incentivetypes "github.com/kava-labs/kava/x/incentive/types"
 )
-
-// Check grants as well as executions, including messages nested in MsgExec.
-var disabledAuthzMsgs = append([]string{
-	sdk.MsgTypeURL(&evmtypes.MsgEthereumTx{}),
-	sdk.MsgTypeURL(&vesting.MsgCreateVestingAccount{}),
-	sdk.MsgTypeURL(&vesting.MsgCreatePermanentLockedAccount{}),
-	sdk.MsgTypeURL(&vesting.MsgCreatePeriodicVestingAccount{}),
-}, incentivetypes.ClaimMsgTypeURLs()...)
 
 // HandlerOptions extend the SDK's AnteHandler options by requiring the IBC
 // channel keeper, EVM Keeper and Fee Market Keeper.
@@ -150,7 +140,12 @@ func newCosmosAnteHandler(options cosmosHandlerOptions) sdk.AnteHandler {
 	decorators = append(decorators,
 		NewEvmMinGasFilter(options.EvmKeeper), // filter out evm denom from min-gas-prices
 		NewVestingAccountDecorator(),
-		NewAuthzLimiterDecorator(disabledAuthzMsgs...),
+		NewAuthzLimiterDecorator(
+			sdk.MsgTypeURL(&evmtypes.MsgEthereumTx{}),
+			sdk.MsgTypeURL(&vesting.MsgCreateVestingAccount{}),
+			sdk.MsgTypeURL(&vesting.MsgCreatePermanentLockedAccount{}),
+			sdk.MsgTypeURL(&vesting.MsgCreatePeriodicVestingAccount{}),
+		),
 		authante.NewValidateBasicDecorator(),
 		authante.NewTxTimeoutHeightDecorator(),
 		// If ethermint x/feemarket is enabled, align Cosmos min fee with the EVM

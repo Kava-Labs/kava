@@ -8,7 +8,7 @@ import (
 // Selections is the repeated field type used by historical claim messages.
 type Selections []Selection
 
-// ClaimMsgTypeURLs identifies the retired messages for Authz and EIP-712.
+// ClaimMsgTypeURLs identifies the retired claims to remove from EIP-712 parameters.
 func ClaimMsgTypeURLs() []string {
 	return []string{
 		sdk.MsgTypeURL(&MsgClaimUSDXMintingReward{}),

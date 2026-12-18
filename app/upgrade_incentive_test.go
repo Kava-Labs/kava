@@ -75,13 +75,13 @@ func TestRetiredIncentiveTransactions(t *testing.T) {
 		require.NoError(t, err)
 		return raw
 	}
-	reject := func(key *secp256k1.PrivKey, msg sdk.Msg, code uint32) {
+	rejectClaim := func(key *secp256k1.PrivKey, msg sdk.Msg) {
 		t.Helper()
 		raw := signed(key, msg)
 		check := app.CheckTx(abci.RequestCheckTx{Tx: raw})
-		require.Equal(t, code, check.Code, check.Log)
+		require.Equal(t, sdkerrors.ErrNotSupported.ABCICode(), check.Code, check.Log)
 		deliver := app.DeliverTx(abci.RequestDeliverTx{Tx: raw})
-		require.Equal(t, code, deliver.Code, deliver.Log)
+		require.Equal(t, sdkerrors.ErrNotSupported.ABCICode(), deliver.Code, deliver.Log)
 	}
 
 	// v0.28.2 encoded the USDX multiplier directly and the other five as
@@ -110,16 +110,13 @@ func TestRetiredIncentiveTransactions(t *testing.T) {
 		require.NoError(t, cfg.Amino.UnmarshalJSON(amino, &decoded))
 		require.Equal(t, claim, decoded)
 
-		reject(ownerKey, claim, sdkerrors.ErrNotSupported.ABCICode())
+		rejectClaim(ownerKey, claim)
 		auth := authz.NewGenericAuthorization(url)
-		grant, err := authz.NewMsgGrant(owner, grantee, auth, nil)
-		require.NoError(t, err)
-		reject(ownerKey, grant, sdkerrors.ErrUnauthorized.ABCICode())
 		require.NoError(t, app.authzKeeper.SaveGrant(ctx, grantee, owner, auth, nil))
 		exec := authz.NewMsgExec(grantee, []sdk.Msg{claim})
-		reject(granteeKey, &exec, sdkerrors.ErrNotSupported.ABCICode())
+		rejectClaim(granteeKey, &exec)
 		nested := authz.NewMsgExec(grantee, []sdk.Msg{&exec})
-		reject(granteeKey, &nested, sdkerrors.ErrNotSupported.ABCICode())
+		rejectClaim(granteeKey, &nested)
 	}
 	for _, addr := range []sdk.AccAddress{owner, grantee} {
 		require.Equal(t, funds, app.bankKeeper.GetAllBalances(ctx, addr))
@@ -127,12 +124,28 @@ func TestRetiredIncentiveTransactions(t *testing.T) {
 	}
 	requireRetiredIncentive(t, &app.App, ctx)
 
-	// The owner can still revoke an old grant even though it cannot execute.
+	submit := func(msg sdk.Msg) abci.ResponseDeliverTx {
+		t.Helper()
+		raw := signed(ownerKey, msg)
+		check := app.CheckTx(abci.RequestCheckTx{Tx: raw})
+		require.Zero(t, check.Code, check.Log)
+		return app.DeliverTx(abci.RequestDeliverTx{Tx: raw})
+	}
 	for _, url := range incentive.ClaimMsgTypeURLs() {
+		// The owner can still revoke an old grant even though it cannot execute.
 		revoke := authz.NewMsgRevoke(owner, grantee, url)
-		res := app.DeliverTx(abci.RequestDeliverTx{Tx: signed(ownerKey, &revoke)})
+		res := submit(&revoke)
 		require.Zero(t, res.Code, res.Log)
 		auth, _ := app.authzKeeper.GetAuthorization(ctx, grantee, owner, url)
+		require.Nil(t, auth)
+
+		// A generic grant carries only the URL. The SDK checks for a registered
+		// handler during delivery, after CheckTx has accepted the transaction.
+		grant, err := authz.NewMsgGrant(owner, grantee, authz.NewGenericAuthorization(url), nil)
+		require.NoError(t, err)
+		res = submit(grant)
+		require.Equal(t, sdkerrors.ErrInvalidType.ABCICode(), res.Code, res.Log)
+		auth, _ = app.authzKeeper.GetAuthorization(ctx, grantee, owner, url)
 		require.Nil(t, auth)
 	}
 
@@ -140,7 +153,7 @@ func TestRetiredIncentiveTransactions(t *testing.T) {
 	send := authz.NewGenericAuthorization(sdk.MsgTypeURL(&bank.MsgSend{}))
 	grant, err := authz.NewMsgGrant(owner, grantee, send, nil)
 	require.NoError(t, err)
-	res := app.DeliverTx(abci.RequestDeliverTx{Tx: signed(ownerKey, grant)})
+	res := submit(grant)
 	require.Zero(t, res.Code, res.Log)
 	actual, _ := app.authzKeeper.GetAuthorization(ctx, grantee, owner, send.MsgTypeURL())
 	require.Equal(t, send, actual)
