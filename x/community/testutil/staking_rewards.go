@@ -18,6 +18,8 @@ import (
 	"github.com/kava-labs/kava/x/community/types"
 )
 
+type testFunc func(sdk.Context, keeper.Keeper)
+
 // StakingRewardsTestSuite tests staking rewards per second logic
 type stakingRewardsTestSuite struct {
 	suite.Suite

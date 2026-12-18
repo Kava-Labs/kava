@@ -149,23 +149,6 @@
       }
     },
     {
-      "url": "./out/swagger/kava/kavadist/v1beta1/query.swagger.json",
-      "tags": {
-        "rename": {
-          "Query": "Kavadist"
-        }
-      },
-      "operationIds": {
-        "rename": [
-          {
-            "type": "regex",
-            "from": "(.*)",
-            "to": "Kavadist$1"
-          }
-        ]
-      }
-    },
-    {
       "url": "./out/swagger/kava/liquid/v1beta1/query.swagger.json",
       "tags": {
         "rename": {

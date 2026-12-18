@@ -1,20 +1,28 @@
 <!--
 order: 0
-title: "Kavadist Overview"
+title: "KavaDist Overview"
 parent:
   title: "kavadist"
 -->
 
-# `kavadist`
+# `x/kavadist`
 
-<!-- TOC -->
-1. **[Concepts](01_concepts.md)**
-2. **[State](02_state.md)**
-3. **[Messages](03_messages.md)**
-4. **[Events](04_events.md)**
-5. **[Params](05_params.md)**
-6. **[BeginBlock](06_begin_block.md)**
+KavaDist handles community pool multi-spend proposals. These proposals use
+the distribution fee pool and reject blocked recipients.
 
-## Abstract
+The KavaDist balance and parameters queries were removed in v0.29. To check
+the module's holdings, get the address from
+`GET /cosmos/auth/v1beta1/module_accounts/kavadist` and query
+`GET /cosmos/bank/v1beta1/balances/{address}`. Follow bank pagination to
+retrieve every denomination. Use a pre-upgrade node for historical schedules.
 
-`x/kavadist` is an implementation of a Cosmos SDK Module that allows for governance controlled minting of coins into a module account. Coins are minted during inflationary periods, for which each period has a governance specified APR and duration. Additionally, coin rewards for governance specified infrastructure partners are minted and distributed.
+Consensus version 2 removes inflation, infrastructure payouts and block
+events. The migration deletes the module's clock and parameter subspace
+and revokes mint permission. The `kavadist` and `kava-fund` accounts keep
+their balances.
+
+The v0.29 genesis entry is `"kavadist": {}`. Auth and Bank hold the accounts
+and balances. Both module accounts have no permissions. Use v0.28 binaries
+for v0.28 genesis files.
+
+Community-funded staking rewards are paid by `x/community`.

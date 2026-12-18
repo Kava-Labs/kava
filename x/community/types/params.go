@@ -1,55 +1,27 @@
 package types
 
 import (
-	fmt "fmt"
-	"time"
+	"fmt"
 
 	sdkmath "cosmossdk.io/math"
 )
 
-var (
-	DefaultUpgradeTimeDisableInflation = time.Time{}
-	// DefaultStakingRewardsPerSecond is zero and should be set by genesis or upgrade
-	DefaultStakingRewardsPerSecond = sdkmath.LegacyNewDec(0)
-	// DefaultStakingRewardsPerSecond is zero and should be set by genesis or upgrade
-	DefaultUpgradeTimeSetStakingRewardsPerSecond = sdkmath.LegacyNewDec(0)
-)
+// DefaultStakingRewardsPerSecond is zero until configured.
+var DefaultStakingRewardsPerSecond = sdkmath.LegacyZeroDec()
 
-// NewParams returns a new params object
-func NewParams(
-	upgradeTime time.Time,
-	stakingRewardsPerSecond sdkmath.LegacyDec,
-	upgradeTimeSetstakingRewardsPerSecond sdkmath.LegacyDec,
-) Params {
-	return Params{
-		UpgradeTimeDisableInflation:           upgradeTime,
-		StakingRewardsPerSecond:               stakingRewardsPerSecond,
-		UpgradeTimeSetStakingRewardsPerSecond: upgradeTimeSetstakingRewardsPerSecond,
-	}
+// NewParams builds the parameters for Community staking rewards.
+func NewParams(stakingRewardsPerSecond sdkmath.LegacyDec) Params {
+	return Params{StakingRewardsPerSecond: stakingRewardsPerSecond}
 }
 
-// DefaultParams returns default params
+// DefaultParams returns default params.
 func DefaultParams() Params {
-	return NewParams(
-		DefaultUpgradeTimeDisableInflation,
-		DefaultStakingRewardsPerSecond,
-		DefaultUpgradeTimeSetStakingRewardsPerSecond,
-	)
+	return NewParams(DefaultStakingRewardsPerSecond)
 }
 
-// Validate checks the params are valid
+// Validate checks the staking reward rate.
 func (p Params) Validate() error {
-	// p.UpgradeTimeDisableInflation.IsZero() is a valid state. It's taken to mean inflation will be disabled on the block 1.
-
-	if err := validateDecNotNilNonNegative(p.StakingRewardsPerSecond, "StakingRewardsPerSecond"); err != nil {
-		return err
-	}
-
-	if err := validateDecNotNilNonNegative(p.UpgradeTimeSetStakingRewardsPerSecond, "UpgradeTimeSetStakingRewardsPerSecond"); err != nil {
-		return err
-	}
-
-	return nil
+	return validateDecNotNilNonNegative(p.StakingRewardsPerSecond, "StakingRewardsPerSecond")
 }
 
 func validateDecNotNilNonNegative(value sdkmath.LegacyDec, name string) error {

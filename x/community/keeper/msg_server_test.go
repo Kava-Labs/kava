@@ -115,6 +115,7 @@ func (suite *msgServerTestSuite) TestMsgFundCommunityPool() {
 
 func (suite *msgServerTestSuite) TestMsgUpdateParams() {
 	govAddr := authtypes.NewModuleAddress(govtypes.ModuleName)
+	live := types.NewParams(sdkmath.LegacyNewDec(750))
 
 	testCases := []struct {
 		name          string
@@ -125,9 +126,14 @@ func (suite *msgServerTestSuite) TestMsgUpdateParams() {
 			name: "valid",
 			msg: types.MsgUpdateParams{
 				Authority: govAddr.String(),
-				Params:    types.DefaultParams(),
+				Params:    live,
 			},
 			expectedError: nil,
+		},
+		{
+			name:          "negative staking rate",
+			msg:           types.NewMsgUpdateParams(govAddr, types.NewParams(sdkmath.LegacyNewDec(-1))),
+			expectedError: types.ErrInvalidParams,
 		},
 		{
 			name: "invalid - bad authority",
@@ -159,11 +165,17 @@ func (suite *msgServerTestSuite) TestMsgUpdateParams() {
 		suite.Run(tc.name, func() {
 			suite.SetupTest()
 
+			before, found := suite.Keeper.GetParams(suite.Ctx)
+			suite.Require().True(found)
 			_, err := suite.msgServer.UpdateParams(sdk.WrapSDKContext(suite.Ctx), &tc.msg)
+			after, found := suite.Keeper.GetParams(suite.Ctx)
+			suite.Require().True(found)
 			if tc.expectedError == nil {
 				suite.NoError(err)
+				suite.Equal(tc.msg.Params, after)
 			} else {
 				suite.ErrorIs(err, tc.expectedError)
+				suite.Equal(before, after)
 			}
 		})
 	}

@@ -4,10 +4,8 @@ order: 5
 
 # Parameters
 
-The community module contains the following parameters:
+`staking_rewards_per_second` is the nonnegative decimal rate in base units
+of the staking denomination per second. Governance can update this rate.
 
-| Key                                         | Type          | Example                |
-| ------------------------------------------- | ------------- | ---------------------- |
-| upgrade_time_disable_inflation              | string (time) | "2023-11-01T00:00:00Z" |
-| staking_rewards_per_second                  | string        | "744191"               |
-| upgrade_time_set_staking_rewards_per_second | string        | "0"                    |
+The rate keeps protobuf field 2. Fields 1 and 3 and their original names
+are reserved. Genesis and governance updates use only the rate.

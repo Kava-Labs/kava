@@ -3,7 +3,6 @@ package keeper_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	sdkmath "cosmossdk.io/math"
 	"github.com/cosmos/cosmos-sdk/baseapp"
@@ -36,11 +35,8 @@ func TestGrpcQueryTestSuite(t *testing.T) {
 }
 
 func (suite *grpcQueryTestSuite) TestGrpcQueryParams() {
-	p := types.NewParams(
-		time.Date(1998, 1, 1, 0, 0, 0, 0, time.UTC),
-		sdkmath.LegacyNewDec(1000),
-		sdkmath.LegacyNewDec(1000),
-	)
+	p := types.DefaultParams()
+	p.StakingRewardsPerSecond = sdkmath.LegacyNewDec(1000)
 	suite.Keeper.SetParams(suite.Ctx, p)
 
 	res, err := suite.queryClient.Params(context.Background(), &types.QueryParamsRequest{})

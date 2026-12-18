@@ -17,27 +17,10 @@ The community module emits the following events:
 | message | sender        | {senderAddress}     |
 | message | amount        | {amountCoins}       |
 
-## Keeper events
+## PayoutAccumulatedStakingRewards
 
-In addition to handlers events, the bank keeper will produce events when the
-following methods are called (or any method which ends up calling them)
-
-### CheckAndDisableMintAndKavaDistInflation
-
-```json
-{
-  "type": "inflation_stop",
-  "attributes": [
-    {
-      "key": "inflation_disable_time",
-      "value": "{{RFC3339 formatted time inflation was disabled}}",
-      "index": true
-    }
-  ]
-}
-```
-
-### PayoutAccumulatedStakingRewards
+When the community account pays a nonzero amount to the fee collector,
+the module emits this event alongside the bank transfer events.
 
 ```json
 {
@@ -45,7 +28,7 @@ following methods are called (or any method which ends up calling them)
   "attributes": [
     {
       "key": "staking_reward_amount",
-      "value": "{{sdk.Coins being paid to validators}}",
+      "value": "{{sdk.Coins transferred to the fee collector}}",
       "index": true
     }
   ]

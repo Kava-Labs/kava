@@ -1,4 +1,3 @@
-// the community module has no genesis state but must init its module account on init
 package community
 
 import (

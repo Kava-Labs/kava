@@ -3,7 +3,6 @@ package keeper
 import (
 	"fmt"
 
-	"github.com/cometbft/cometbft/libs/log"
 	"github.com/cosmos/cosmos-sdk/codec"
 	storetypes "github.com/cosmos/cosmos-sdk/store/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -16,21 +15,17 @@ type Keeper struct {
 	key storetypes.StoreKey
 	cdc codec.Codec
 
-	accountKeeper  types.AccountKeeper
-	bankKeeper     types.BankKeeper
-	cdpKeeper      types.CdpKeeper
-	distrKeeper    types.DistributionKeeper
-	hardKeeper     types.HardKeeper
-	moduleAddress  sdk.AccAddress
-	mintKeeper     types.MintKeeper
-	kavadistKeeper types.KavadistKeeper
-	stakingKeeper  types.StakingKeeper
+	bankKeeper    types.BankKeeper
+	cdpKeeper     types.CdpKeeper
+	distrKeeper   types.DistributionKeeper
+	hardKeeper    types.HardKeeper
+	moduleAddress sdk.AccAddress
+	mintKeeper    types.MintKeeper
+	stakingKeeper types.StakingKeeper
 
 	// the address capable of executing a MsgUpdateParams message. Typically, this
 	// should be the x/gov module account.
 	authority sdk.AccAddress
-
-	legacyCommunityPoolAddress sdk.AccAddress
 }
 
 // NewKeeper creates a new community Keeper instance
@@ -43,7 +38,6 @@ func NewKeeper(
 	dk types.DistributionKeeper,
 	hk types.HardKeeper,
 	mk types.MintKeeper,
-	kk types.KavadistKeeper,
 	sk types.StakingKeeper,
 	authority sdk.AccAddress,
 ) Keeper {
@@ -51,10 +45,6 @@ func NewKeeper(
 	addr := ak.GetModuleAddress(types.ModuleAccountName)
 	if addr == nil {
 		panic(fmt.Sprintf("%s module account has not been set", types.ModuleAccountName))
-	}
-	legacyAddr := ak.GetModuleAddress(types.LegacyCommunityPoolModuleName)
-	if addr == nil {
-		panic("legacy community pool address not found")
 	}
 	if err := sdk.VerifyAddressFormat(authority); err != nil {
 		panic(fmt.Sprintf("invalid authority address: %s", err))
@@ -64,29 +54,21 @@ func NewKeeper(
 		key: key,
 		cdc: cdc,
 
-		accountKeeper:  ak,
-		bankKeeper:     bk,
-		cdpKeeper:      ck,
-		distrKeeper:    dk,
-		hardKeeper:     hk,
-		mintKeeper:     mk,
-		kavadistKeeper: kk,
-		stakingKeeper:  sk,
-		moduleAddress:  addr,
+		bankKeeper:    bk,
+		cdpKeeper:     ck,
+		distrKeeper:   dk,
+		hardKeeper:    hk,
+		mintKeeper:    mk,
+		stakingKeeper: sk,
+		moduleAddress: addr,
 
-		authority:                  authority,
-		legacyCommunityPoolAddress: legacyAddr,
+		authority: authority,
 	}
 }
 
 // GetAuthority returns the x/community module's authority.
 func (k Keeper) GetAuthority() sdk.AccAddress {
 	return k.authority
-}
-
-// Logger returns a module-specific logger.
-func (k Keeper) Logger(ctx sdk.Context) log.Logger {
-	return ctx.Logger().With("module", "x/"+types.ModuleName)
 }
 
 // GetModuleAccountBalance returns all the coins held by the community module account

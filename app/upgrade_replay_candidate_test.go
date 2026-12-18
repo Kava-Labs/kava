@@ -66,11 +66,13 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 	for i := first; i <= last; i++ {
 		block := r.nextBlock(t, i, s)
 		req := replayRequest(block, s.LastValidators)
-		app.BeginBlock(req)
+		checkRewards := expectRewardBlock(t, app, app.NewContext(true, req.Header))
+		events := app.BeginBlock(req).Events
 		require.Equal(t, wantCalls, *calls)
 		s.LastResultsHash = cmt.NewResults(nil).Hash()
 		commitReplayBlock(t, app, home, block, &s)
 		ctx = app.NewContext(true, req.Header)
+		checkRewards(ctx, events)
 		require.Equal(t, plan.Height, app.upgradeKeeper.GetDoneHeight(ctx, plan.Name))
 		_, found = app.upgradeKeeper.GetUpgradePlan(ctx)
 		require.False(t, found)

@@ -1,18 +1,10 @@
 syntax = "proto3";
 package kava.kavadist.v1beta1;
 
-import "gogoproto/gogo.proto";
-import "google/protobuf/timestamp.proto";
-import "kava/kavadist/v1beta1/params.proto";
-
 option go_package = "github.com/kava-labs/kava/x/kavadist/types";
 
-// GenesisState defines the kavadist module's genesis state.
+// GenesisState is empty after the retirement of KavaDist inflation.
 message GenesisState {
-  Params params = 1 [(gogoproto.nullable) = false];
-
-  google.protobuf.Timestamp previous_block_time = 2 [
-    (gogoproto.stdtime) = true,
-    (gogoproto.nullable) = false
-  ];
+  reserved 1, 2;
+  reserved "params", "previous_block_time";
 }

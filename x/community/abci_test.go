@@ -8,67 +8,56 @@ import (
 	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	"github.com/stretchr/testify/require"
+
 	"github.com/kava-labs/kava/app"
 	"github.com/kava-labs/kava/x/community"
+	"github.com/kava-labs/kava/x/community/keeper"
 	"github.com/kava-labs/kava/x/community/types"
-	"github.com/stretchr/testify/require"
 )
 
-func TestABCIStakingRewardsArePaidOutOnDisableInflationBlock(t *testing.T) {
+func TestStakingRewardsAcrossMigration(t *testing.T) {
 	app.SetSDKConfig()
 	tApp := app.NewTestApp()
 	tApp.InitializeFromGenesisStates()
-	keeper := tApp.GetCommunityKeeper()
-	accountKeeper := tApp.GetAccountKeeper()
-	bankKeeper := tApp.GetBankKeeper()
+	k := tApp.GetCommunityKeeper()
+	ak := tApp.GetAccountKeeper()
+	bk := tApp.GetBankKeeper()
 
-	// a block that runs after addition of the disable inflation code on chain
-	// but before the disable inflation time
-	initialBlockTime := time.Now()
-	ctx := tApp.NewContext(true, tmproto.Header{Height: 1, Time: initialBlockTime})
+	now := time.Unix(1800000000, 0).UTC()
+	ctx := tApp.NewContext(true, tmproto.Header{Height: 3, Time: now})
+	rate := sdkmath.LegacyMustNewDecFromStr("2.5")
+	k.SetParams(ctx, types.NewParams(rate))
+	state := types.NewStakingRewardsState(now.Add(-1500*time.Millisecond), sdkmath.LegacyMustNewDecFromStr("0.75"))
+	k.SetStakingRewardsState(ctx, state)
+	require.NoError(t, tApp.FundModuleAccount(ctx, types.ModuleName, sdk.NewCoins(sdk.NewInt64Coin("ukava", 100))))
 
-	poolAcc := accountKeeper.GetModuleAccount(ctx, types.ModuleName)
-	feeCollectorAcc := accountKeeper.GetModuleAccount(ctx, authtypes.FeeCollectorName)
+	collector := ak.GetModuleAddress(authtypes.FeeCollectorName)
+	before := bk.GetBalance(ctx, collector, "ukava")
+	mint := tApp.GetMintKeeper().GetParams(ctx)
+	distribution := tApp.GetDistrKeeper().GetParams(ctx)
+	require.NoError(t, keeper.NewMigrator(k).Migrate2to3(ctx))
+	require.Equal(t, state, k.GetStakingRewardsState(ctx))
+	require.Equal(t, before, bk.GetBalance(ctx, collector, "ukava"))
 
-	disableTime := initialBlockTime.Add(9 * time.Second)
+	// 1.5 seconds * 2.5 ukava/second + 0.75 carried = 4.5. The next second
+	// consumes the remaining 0.5, for a total of 7 ukava.
+	for i, tc := range []struct {
+		total int64
+		carry string
+	}{
+		{4, "0.5"},
+		{7, "0"},
+	} {
+		blockTime := now.Add(time.Duration(i) * time.Second)
+		ctx = ctx.WithBlockTime(blockTime).WithBlockHeight(3 + int64(i))
+		community.BeginBlocker(ctx, k)
 
-	// set state
-	params, _ := keeper.GetParams(ctx)
-	params.UpgradeTimeDisableInflation = disableTime
-	params.UpgradeTimeSetStakingRewardsPerSecond = sdkmath.LegacyNewDec(1000000) // 1 KAVA
-	params.StakingRewardsPerSecond = sdkmath.LegacyZeroDec()
-	keeper.SetParams(ctx, params)
-
-	// fund community pool account
-	tApp.FundAccount(ctx, poolAcc.GetAddress(), sdk.NewCoins(sdk.NewCoin("ukava", sdkmath.NewInt(10000000)))) // 10 KAVA
-	initialFeeCollectorBalance := bankKeeper.GetBalance(ctx, feeCollectorAcc.GetAddress(), "ukava").Amount
-
-	// run one block
-	community.BeginBlocker(ctx, keeper)
-
-	// assert that staking rewards in parameters are still set to zero
-	params, found := keeper.GetParams(ctx)
-	require.True(t, found)
-	require.Equal(t, sdkmath.LegacyZeroDec(), params.StakingRewardsPerSecond)
-
-	// assert no rewards are given yet
-	rewards := bankKeeper.GetBalance(ctx, feeCollectorAcc.GetAddress(), "ukava").Amount.Sub(initialFeeCollectorBalance)
-	require.Equal(t, sdkmath.ZeroInt(), rewards)
-
-	// new block when disable inflation runs, 10 seconds from initial block for easy math
-	blockTime := disableTime.Add(1 * time.Second)
-	ctx = tApp.NewContext(true, tmproto.Header{Height: ctx.BlockHeight() + 1, Time: blockTime})
-
-	// run the next block
-	community.BeginBlocker(ctx, keeper)
-
-	// assert that staking rewards have been set and disable inflation time is zero
-	params, found = keeper.GetParams(ctx)
-	require.True(t, found)
-	require.True(t, params.UpgradeTimeDisableInflation.IsZero())
-	require.Equal(t, sdkmath.LegacyNewDec(1000000), params.StakingRewardsPerSecond)
-
-	// assert that 10 KAVA has been distributed in rewards
-	rewards = bankKeeper.GetBalance(ctx, feeCollectorAcc.GetAddress(), "ukava").Amount.Sub(initialFeeCollectorBalance)
-	require.Equal(t, sdkmath.NewInt(10000000).String(), rewards.String())
+		require.Equal(t, before.AddAmount(sdkmath.NewInt(tc.total)), bk.GetBalance(ctx, collector, "ukava"))
+		require.Equal(t, sdk.NewCoins(sdk.NewInt64Coin("ukava", 100-tc.total)), k.GetModuleAccountBalance(ctx))
+		wantState := types.NewStakingRewardsState(blockTime, sdkmath.LegacyMustNewDecFromStr(tc.carry))
+		require.Equal(t, wantState, k.GetStakingRewardsState(ctx))
+		require.Equal(t, mint, tApp.GetMintKeeper().GetParams(ctx))
+		require.Equal(t, distribution, tApp.GetDistrKeeper().GetParams(ctx))
+	}
 }

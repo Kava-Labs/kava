@@ -437,13 +437,6 @@
   
     - [Msg](#kava.issuance.v1beta1.Msg)
   
-- [kava/kavadist/v1beta1/params.proto](#kava/kavadist/v1beta1/params.proto)
-    - [CoreReward](#kava.kavadist.v1beta1.CoreReward)
-    - [InfrastructureParams](#kava.kavadist.v1beta1.InfrastructureParams)
-    - [Params](#kava.kavadist.v1beta1.Params)
-    - [PartnerReward](#kava.kavadist.v1beta1.PartnerReward)
-    - [Period](#kava.kavadist.v1beta1.Period)
-  
 - [kava/kavadist/v1beta1/genesis.proto](#kava/kavadist/v1beta1/genesis.proto)
     - [GenesisState](#kava.kavadist.v1beta1.GenesisState)
   
@@ -451,14 +444,6 @@
     - [CommunityPoolMultiSpendProposal](#kava.kavadist.v1beta1.CommunityPoolMultiSpendProposal)
     - [CommunityPoolMultiSpendProposalJSON](#kava.kavadist.v1beta1.CommunityPoolMultiSpendProposalJSON)
     - [MultiSpendRecipient](#kava.kavadist.v1beta1.MultiSpendRecipient)
-  
-- [kava/kavadist/v1beta1/query.proto](#kava/kavadist/v1beta1/query.proto)
-    - [QueryBalanceRequest](#kava.kavadist.v1beta1.QueryBalanceRequest)
-    - [QueryBalanceResponse](#kava.kavadist.v1beta1.QueryBalanceResponse)
-    - [QueryParamsRequest](#kava.kavadist.v1beta1.QueryParamsRequest)
-    - [QueryParamsResponse](#kava.kavadist.v1beta1.QueryParamsResponse)
-  
-    - [Query](#kava.kavadist.v1beta1.Query)
   
 - [kava/liquid/v1beta1/query.proto](#kava/liquid/v1beta1/query.proto)
     - [QueryDelegatedBalanceRequest](#kava.liquid.v1beta1.QueryDelegatedBalanceRequest)
@@ -2931,9 +2916,7 @@ Params defines the parameters of the community module.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| `upgrade_time_disable_inflation` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  | upgrade_time_disable_inflation is the time at which to disable mint and kavadist module inflation. If set to 0, inflation will be disabled from block 1. |
-| `staking_rewards_per_second` | [string](#string) |  | staking_rewards_per_second is the amount paid out to delegators each block from the community account |
-| `upgrade_time_set_staking_rewards_per_second` | [string](#string) |  | upgrade_time_set_staking_rewards_per_second is the initial staking_rewards_per_second to set and use when the disable inflation time is reached |
+| `staking_rewards_per_second` | [string](#string) |  | staking_rewards_per_second is the community account's staking reward rate in base units per second. |
 
 
 
@@ -6172,106 +6155,6 @@ Msg defines the issuance Msg service.
 
 
 
-<a name="kava/kavadist/v1beta1/params.proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## kava/kavadist/v1beta1/params.proto
-
-
-
-<a name="kava.kavadist.v1beta1.CoreReward"></a>
-
-### CoreReward
-CoreReward defines the reward weights for core infrastructure providers.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `address` | [bytes](#bytes) |  |  |
-| `weight` | [string](#string) |  |  |
-
-
-
-
-
-
-<a name="kava.kavadist.v1beta1.InfrastructureParams"></a>
-
-### InfrastructureParams
-InfrastructureParams define the parameters for infrastructure rewards.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `infrastructure_periods` | [Period](#kava.kavadist.v1beta1.Period) | repeated |  |
-| `core_rewards` | [CoreReward](#kava.kavadist.v1beta1.CoreReward) | repeated |  |
-| `partner_rewards` | [PartnerReward](#kava.kavadist.v1beta1.PartnerReward) | repeated |  |
-
-
-
-
-
-
-<a name="kava.kavadist.v1beta1.Params"></a>
-
-### Params
-Params governance parameters for kavadist module
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `active` | [bool](#bool) |  |  |
-| `periods` | [Period](#kava.kavadist.v1beta1.Period) | repeated |  |
-| `infrastructure_params` | [InfrastructureParams](#kava.kavadist.v1beta1.InfrastructureParams) |  |  |
-
-
-
-
-
-
-<a name="kava.kavadist.v1beta1.PartnerReward"></a>
-
-### PartnerReward
-PartnerRewards defines the reward schedule for partner infrastructure providers.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `address` | [bytes](#bytes) |  |  |
-| `rewards_per_second` | [cosmos.base.v1beta1.Coin](#cosmos.base.v1beta1.Coin) |  |  |
-
-
-
-
-
-
-<a name="kava.kavadist.v1beta1.Period"></a>
-
-### Period
-Period stores the specified start and end dates, and the inflation, expressed as a decimal
-representing the yearly APR of KAVA tokens that will be minted during that period
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `start` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  | example "2020-03-01T15:20:00Z" |
-| `end` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  | example "2020-06-01T15:20:00Z" |
-| `inflation` | [bytes](#bytes) |  | example "1.000000003022265980" - 10% inflation |
-
-
-
-
-
- <!-- end messages -->
-
- <!-- end enums -->
-
- <!-- end HasExtensions -->
-
- <!-- end services -->
-
-
-
 <a name="kava/kavadist/v1beta1/genesis.proto"></a>
 <p align="right"><a href="#top">Top</a></p>
 
@@ -6282,13 +6165,7 @@ representing the yearly APR of KAVA tokens that will be minted during that perio
 <a name="kava.kavadist.v1beta1.GenesisState"></a>
 
 ### GenesisState
-GenesisState defines the kavadist module's genesis state.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `params` | [Params](#kava.kavadist.v1beta1.Params) |  |  |
-| `previous_block_time` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  |  |
+GenesisState is empty after the retirement of KavaDist inflation.
 
 
 
@@ -6367,83 +6244,6 @@ MultiSpendRecipient defines a recipient and the amount of coins they are receivi
  <!-- end enums -->
 
  <!-- end HasExtensions -->
-
- <!-- end services -->
-
-
-
-<a name="kava/kavadist/v1beta1/query.proto"></a>
-<p align="right"><a href="#top">Top</a></p>
-
-## kava/kavadist/v1beta1/query.proto
-
-
-
-<a name="kava.kavadist.v1beta1.QueryBalanceRequest"></a>
-
-### QueryBalanceRequest
-QueryBalanceRequest defines the request type for querying x/kavadist balance.
-
-
-
-
-
-
-<a name="kava.kavadist.v1beta1.QueryBalanceResponse"></a>
-
-### QueryBalanceResponse
-QueryBalanceResponse defines the response type for querying x/kavadist balance.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `coins` | [cosmos.base.v1beta1.Coin](#cosmos.base.v1beta1.Coin) | repeated |  |
-
-
-
-
-
-
-<a name="kava.kavadist.v1beta1.QueryParamsRequest"></a>
-
-### QueryParamsRequest
-QueryParamsRequest defines the request type for querying x/kavadist parameters.
-
-
-
-
-
-
-<a name="kava.kavadist.v1beta1.QueryParamsResponse"></a>
-
-### QueryParamsResponse
-QueryParamsResponse defines the response type for querying x/kavadist parameters.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `params` | [Params](#kava.kavadist.v1beta1.Params) |  |  |
-
-
-
-
-
- <!-- end messages -->
-
- <!-- end enums -->
-
- <!-- end HasExtensions -->
-
-
-<a name="kava.kavadist.v1beta1.Query"></a>
-
-### Query
-Query defines the gRPC querier service.
-
-| Method Name | Request Type | Response Type | Description | HTTP Verb | Endpoint |
-| ----------- | ------------ | ------------- | ------------| ------- | -------- |
-| `Params` | [QueryParamsRequest](#kava.kavadist.v1beta1.QueryParamsRequest) | [QueryParamsResponse](#kava.kavadist.v1beta1.QueryParamsResponse) | Params queries the parameters of x/kavadist module. | GET|/kava/kavadist/v1beta1/parameters|
-| `Balance` | [QueryBalanceRequest](#kava.kavadist.v1beta1.QueryBalanceRequest) | [QueryBalanceResponse](#kava.kavadist.v1beta1.QueryBalanceResponse) | Balance queries the balance of all coins of x/kavadist module. | GET|/kava/kavadist/v1beta1/balance|
 
  <!-- end services -->
 
