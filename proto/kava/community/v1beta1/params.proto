@@ -13,7 +13,7 @@ message Params {
   reserved 1, 3;
   reserved "upgrade_time_disable_inflation", "upgrade_time_set_staking_rewards_per_second";
 
-  // Staking rewards paid from the community account per second, in base units.
+  // staking_rewards_per_second is the community account's staking reward rate in base units per second.
   string staking_rewards_per_second = 2 [
     (cosmos_proto.scalar) = "cosmos.Dec",
     (gogoproto.customtype) = "cosmossdk.io/math.LegacyDec",

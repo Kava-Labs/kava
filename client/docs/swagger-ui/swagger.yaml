@@ -12922,8 +12922,8 @@ paths:
                   staking_rewards_per_second:
                     type: string
                     description: >-
-                      Staking rewards paid from the community account per
-                      second, in base units.
+                      staking_rewards_per_second is the community account's
+                      staking reward rate in base units per second.
                 description: Params defines the parameters of the community module.
             description: >-
               QueryParamsResponse defines the response type for querying
@@ -51839,8 +51839,8 @@ definitions:
       staking_rewards_per_second:
         type: string
         description: >-
-          Staking rewards paid from the community account per second, in base
-          units.
+          staking_rewards_per_second is the community account's staking reward
+          rate in base units per second.
     description: Params defines the parameters of the community module.
   kava.community.v1beta1.QueryAnnualizedRewardsResponse:
     type: object
@@ -51883,8 +51883,8 @@ definitions:
           staking_rewards_per_second:
             type: string
             description: >-
-              Staking rewards paid from the community account per second, in
-              base units.
+              staking_rewards_per_second is the community account's staking
+              reward rate in base units per second.
         description: Params defines the parameters of the community module.
     description: >-
       QueryParamsResponse defines the response type for querying x/community

@@ -2916,7 +2916,7 @@ Params defines the parameters of the community module.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| `staking_rewards_per_second` | [string](#string) |  | Staking rewards paid from the community account per second, in base units. |
+| `staking_rewards_per_second` | [string](#string) |  | staking_rewards_per_second is the community account's staking reward rate in base units per second. |
 
 
 
