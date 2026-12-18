@@ -15,16 +15,3 @@ lint:
 breaking:
   use:
     - FILE
-  # Remove once the comparison base includes the Incentive retirement.
-  ignore_only:
-    FILE_NO_DELETE:
-      - kava/incentive/v1beta1/apy.proto
-      - kava/incentive/v1beta1/claims.proto
-      - kava/incentive/v1beta1/params.proto
-      - kava/incentive/v1beta1/query.proto
-    FIELD_NO_DELETE:
-      - kava/incentive/v1beta1/genesis.proto
-    MESSAGE_NO_DELETE:
-      - kava/incentive/v1beta1/genesis.proto
-    SERVICE_NO_DELETE:
-      - kava/incentive/v1beta1/tx.proto
