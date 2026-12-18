@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -25,6 +26,16 @@ func TestInternalTestnetStaking(t *testing.T) {
 	app := NewApp(log.NewNopLogger(), dbm.NewMemDB(), t.TempDir(), nil,
 		MakeEncodingConfig(), DefaultOptions, baseapp.SetChainID(genesis.ChainID))
 	defer func() { require.NoError(t, app.Close()) }()
+
+	// Check the fixture itself before the SDK has a chance to skip absent
+	// modules or the app fills in an empty KavaDist genesis.
+	var state GenesisState
+	require.NoError(t, json.Unmarshal(genesis.AppState, &state))
+	require.JSONEq(t, "{}", string(state[kavadist.ModuleName]))
+	var pool community.GenesisState
+	require.NoError(t, app.appCodec.UnmarshalJSON(state[community.ModuleName], &pool))
+	require.Equal(t, "317097.919837645865043125", pool.Params.StakingRewardsPerSecond.String())
+	require.Equal(t, community.DefaultStakingRewardsState(), pool.StakingRewardsState)
 
 	params := genesis.ConsensusParams.ToProto()
 	result := app.InitChain(abci.RequestInitChain{
