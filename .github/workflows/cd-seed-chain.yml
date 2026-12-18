@@ -46,22 +46,11 @@ jobs:
         with:
           ref: ${{ steps.kava-version.outputs.KAVA_VERSION }}
       - name: Set up Go
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
       - name: build kava binary
         run: make install
-      - name: checkout go evm tools repo
-        uses: actions/checkout@v4
-        with:
-          repository: ethereum/go-ethereum
-          path: go-ethereum
-          ref: v1.10.26
-      - name: install go evm tools
-        run: |
-          make
-          make devtools
-        working-directory: go-ethereum
       - name: checkout kava bridge repo for deploying evm contracts
         uses: actions/checkout@v4
         with:
@@ -69,17 +58,18 @@ jobs:
           path: kava-bridge
           ref: main
       - name: install nodeJS
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v6
         with:
           cache: npm
           node-version-file: .tool-versions
-          cache-dependency-path: kava-bridge/contract/package.json
+          cache-dependency-path: kava-bridge/contract/package-lock.json
       - name: "install ERC20 contract deployment dependencies"
-        run: "npm install"
+        run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: kava-bridge/contract
+      # The seed tasks only use Hardhat artifacts. No relayer Go bindings are needed.
       - name: compile default erc20 contracts
-        run: make compile-contracts
-        working-directory: kava-bridge
+        run: npm run compile
+        working-directory: kava-bridge/contract
       - name: download seed script from current commit
         run: wget https://raw.githubusercontent.com/Kava-Labs/kava/${GITHUB_SHA}/.github/scripts/${SEED_SCRIPT_FILENAME} && chmod +x ${SEED_SCRIPT_FILENAME}
         working-directory: kava-bridge/contract
