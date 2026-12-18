@@ -89,12 +89,20 @@ func TestV029ProtocolFlows(t *testing.T) {
 				user.validator = val.GetOperator()
 				user.enter(t, app, ctx)
 				requireRetiredIncentive(t, app, ctx)
+				liquidAddr := app.accountKeeper.GetModuleAddress(liquid.ModuleAccountName)
+				liquidBefore := app.bankKeeper.GetAllBalances(ctx, liquidAddr)
 				if migrate {
 					versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
 					versions[incentive.ModuleName], versions[committee.ModuleName] = 1, 2
 					app.upgradeKeeper.SetModuleVersionMap(ctx, versions)
 					ctx.KVStore(app.keys[incentive.StoreKey]).Set([]byte{1, 2}, []byte("claim"))
-					ctx.KVStore(app.keys[params.StoreKey]).Set([]byte("incentive/ClaimEnd"), []byte("deadline"))
+					// An active v1 bKAVA period used to withdraw Liquid's staking
+					// rewards into KavaDist. Even the upgrade block must skip it.
+					old := ctx.KVStore(app.keys[params.StoreKey])
+					old.Set([]byte("incentive/ClaimEnd"), []byte(`"2030-02-01T00:00:00Z"`))
+					old.Set([]byte("incentive/EarnRewardPeriods"), []byte(
+						`[{"active":true,"collateral_type":"bkava","start":"2025-01-01T00:00:00Z","end":"2030-01-01T00:00:00Z",`+
+							`"rewards_per_second":[{"denom":"ukava","amount":"31891"}]}]`))
 					plan := upgrade.Plan{Name: t.Name(), Height: header.Height + 1}
 					require.NoError(t, app.upgradeKeeper.ScheduleUpgrade(ctx, plan))
 					calls := registerRehearsalUpgrade(app, plan.Name)
@@ -105,6 +113,8 @@ func TestV029ProtocolFlows(t *testing.T) {
 
 				ctx = nextBlock(app)
 				requireRetiredIncentive(t, app, ctx)
+				require.Equal(t, liquidBefore, app.bankKeeper.GetAllBalances(ctx, liquidAddr))
+				require.Equal(t, initialReserve, reserve(app, ctx))
 				user.modify(t, app, ctx)
 				commit(app)
 			})
