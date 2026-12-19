@@ -20,6 +20,7 @@ import (
 	upgrade "github.com/cosmos/cosmos-sdk/x/upgrade/types"
 	"github.com/stretchr/testify/require"
 
+	kavaparams "github.com/kava-labs/kava/app/params"
 	cdp "github.com/kava-labs/kava/x/cdp/types"
 	committee "github.com/kava-labs/kava/x/committee/types"
 	earn "github.com/kava-labs/kava/x/earn/types"
@@ -32,6 +33,30 @@ import (
 	swap "github.com/kava-labs/kava/x/swap/types"
 )
 
+// Each call reopens the same database with a new app.
+func newProtocolAppRunner(t *testing.T, chainID string, config kavaparams.EncodingConfig) func(func(*App)) {
+	t.Helper()
+	home := t.TempDir()
+	return func(run func(*App)) {
+		t.Helper()
+		db, err := dbm.NewGoLevelDB("application", home)
+		require.NoError(t, err)
+		defer func() { require.NoError(t, db.Close()) }()
+		app := NewApp(log.NewNopLogger(), db, home, nil, config, DefaultOptions, baseapp.SetChainID(chainID))
+		defer func() { require.NoError(t, app.Close()) }()
+		run(app)
+	}
+}
+
+func nextProtocolBlock(t *testing.T, app *App, header *tmproto.Header, votes []abci.VoteInfo) sdk.Context {
+	t.Helper()
+	require.Equal(t, header.Height, app.LastBlockHeight())
+	header.Height++
+	header.Time = header.Time.Add(6 * time.Second)
+	app.BeginBlock(abci.RequestBeginBlock{Header: *header, LastCommitInfo: abci.CommitInfo{Votes: votes}})
+	return app.NewContext(false, *header)
+}
+
 // Run the same signed transactions against fresh and migrated state.
 // Open positions before migration, then reopen the database to test exits.
 func TestV029ProtocolFlows(t *testing.T) {
@@ -39,28 +64,10 @@ func TestV029ProtocolFlows(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			migrate := mode == "upgrade"
 			genesis := internalTestnetGenesis(t)
-			home := t.TempDir()
 			config := MakeEncodingConfig()
-			withApp := func(run func(*App)) {
-				t.Helper()
-				db, err := dbm.NewGoLevelDB("application", home)
-				require.NoError(t, err)
-				defer func() { require.NoError(t, db.Close()) }()
-				app := NewApp(log.NewNopLogger(), db, home, nil, config, DefaultOptions, baseapp.SetChainID(genesis.ChainID))
-				defer func() { require.NoError(t, app.Close()) }()
-				run(app)
-			}
-
+			withApp := newProtocolAppRunner(t, genesis.ChainID, config)
 			var header tmproto.Header
 			var votes []abci.VoteInfo
-			nextBlock := func(app *App) sdk.Context {
-				t.Helper()
-				require.Equal(t, header.Height, app.LastBlockHeight())
-				header.Height++
-				header.Time = header.Time.Add(6 * time.Second)
-				app.BeginBlock(abci.RequestBeginBlock{Header: header, LastCommitInfo: abci.CommitInfo{Votes: votes}})
-				return app.NewContext(false, header)
-			}
 			var initialReserve sdk.Coins
 			reserve := func(app *App, ctx sdk.Context) sdk.Coins {
 				addr := app.accountKeeper.GetModuleAddress(kavadist.KavaDistMacc)
@@ -82,7 +89,7 @@ func TestV029ProtocolFlows(t *testing.T) {
 			}
 			withApp(func(app *App) {
 				header, votes = initInternalTestnet(t, app, genesis)
-				ctx := nextBlock(app)
+				ctx := nextProtocolBlock(t, app, &header, votes)
 				initialReserve = reserve(app, ctx)
 				val, found := app.stakingKeeper.GetValidatorByConsAddr(ctx, header.ProposerAddress)
 				require.True(t, found)
@@ -111,7 +118,7 @@ func TestV029ProtocolFlows(t *testing.T) {
 				app.EndBlock(abci.RequestEndBlock{Height: header.Height})
 				app.Commit()
 
-				ctx = nextBlock(app)
+				ctx = nextProtocolBlock(t, app, &header, votes)
 				requireRetiredIncentive(t, app, ctx)
 				require.Equal(t, liquidBefore, app.bankKeeper.GetAllBalances(ctx, liquidAddr))
 				require.Equal(t, initialReserve, reserve(app, ctx))
@@ -124,7 +131,7 @@ func TestV029ProtocolFlows(t *testing.T) {
 					calls := registerRehearsalUpgrade(app, t.Name())
 					defer func() { require.Zero(t, *calls) }()
 				}
-				ctx := nextBlock(app)
+				ctx := nextProtocolBlock(t, app, &header, votes)
 				info, found := app.slashingKeeper.GetValidatorSigningInfo(ctx, header.ProposerAddress)
 				require.True(t, found)
 				require.Equal(t, header.Height-genesis.InitialHeight, info.IndexOffset)
@@ -147,6 +154,12 @@ type protocolUser struct {
 
 func (u protocolUser) deliver(t *testing.T, app *App, ctx sdk.Context, msgs ...sdk.Msg) {
 	t.Helper()
+	result := u.tryDeliver(t, app, ctx, msgs...)
+	require.Zero(t, result.Code, result.Log)
+}
+
+func (u protocolUser) tryDeliver(t *testing.T, app *App, ctx sdk.Context, msgs ...sdk.Msg) abci.ResponseDeliverTx {
+	t.Helper()
 	acc := app.accountKeeper.GetAccount(ctx, u.addr)
 	rng := rand.New(rand.NewSource(1)) //nolint:gosec // The SDK uses this to generate a repeatable test memo.
 	tx, err := sims.GenSignedMockTx(rng, u.txConfig, msgs, sdk.NewCoins(u.fee), 8_000_000, ctx.ChainID(),
@@ -154,8 +167,7 @@ func (u protocolUser) deliver(t *testing.T, app *App, ctx sdk.Context, msgs ...s
 	require.NoError(t, err)
 	bz, err := u.txConfig.TxEncoder()(tx)
 	require.NoError(t, err)
-	result := app.DeliverTx(abci.RequestDeliverTx{Tx: bz})
-	require.Zero(t, result.Code, result.Log)
+	return app.DeliverTx(abci.RequestDeliverTx{Tx: bz})
 }
 
 func ukava(n int64) sdk.Coin { return sdk.NewInt64Coin("ukava", n) }
