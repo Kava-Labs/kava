@@ -3,6 +3,7 @@ package liquid
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/grpc-ecosystem/grpc-gateway/runtime"
 	"github.com/spf13/cobra"
@@ -15,10 +16,14 @@ import (
 
 	abci "github.com/cometbft/cometbft/abci/types"
 
+	"github.com/kava-labs/kava/x/internal/msgservice"
 	"github.com/kava-labs/kava/x/liquid/client/cli"
 	"github.com/kava-labs/kava/x/liquid/keeper"
 	"github.com/kava-labs/kava/x/liquid/types"
 )
+
+// ConsensusVersion 2 closes minting and removes Liquid's mint permission.
+const ConsensusVersion = 2
 
 var (
 	_ module.AppModule      = AppModule{}
@@ -95,31 +100,27 @@ func (am AppModule) Name() string {
 // RegisterInvariants register module invariants
 func (am AppModule) RegisterInvariants(_ sdk.InvariantRegistry) {}
 
-// ConsensusVersion implements AppModule/ConsensusVersion.
-func (AppModule) ConsensusVersion() uint64 {
-	return 1
-}
+func (AppModule) ConsensusVersion() uint64 { return ConsensusVersion }
 
 // RegisterServices registers module services.
 func (am AppModule) RegisterServices(cfg module.Configurator) {
-	types.RegisterMsgServer(cfg.MsgServer(), keeper.NewMsgServerImpl(am.keeper))
+	exits := msgservice.Only(types.Msg_serviceDesc, "BurnDerivative")
+	cfg.MsgServer().RegisterService(exits, keeper.NewMsgServerImpl(am.keeper))
 	types.RegisterQueryServer(cfg.QueryServer(), keeper.NewQueryServerImpl(am.keeper))
+	if err := cfg.RegisterMigration(types.ModuleName, 1, am.keeper.Migrate1to2); err != nil {
+		panic(fmt.Errorf("register liquid migration from version 1 to 2: %w", err))
+	}
 }
 
-// InitGenesis module init-genesis
-func (am AppModule) InitGenesis(_ sdk.Context, _ codec.JSONCodec, _ json.RawMessage) []abci.ValidatorUpdate {
+// InitGenesis checks the account restored by x/auth.
+func (am AppModule) InitGenesis(ctx sdk.Context, _ codec.JSONCodec, _ json.RawMessage) []abci.ValidatorUpdate {
+	if err := am.keeper.ValidateModuleAccount(ctx); err != nil {
+		panic(err)
+	}
 	return []abci.ValidatorUpdate{}
 }
 
 // ExportGenesis module export genesis
 func (am AppModule) ExportGenesis(_ sdk.Context, cdc codec.JSONCodec) json.RawMessage {
 	return am.DefaultGenesis(cdc)
-}
-
-// BeginBlock module begin-block
-func (am AppModule) BeginBlock(_ sdk.Context, _ abci.RequestBeginBlock) {}
-
-// EndBlock module end-block
-func (am AppModule) EndBlock(_ sdk.Context, _ abci.RequestEndBlock) []abci.ValidatorUpdate {
-	return []abci.ValidatorUpdate{}
 }

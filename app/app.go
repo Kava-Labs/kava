@@ -252,7 +252,7 @@ var (
 		cdptypes.LiquidatorMacc:         {authtypes.Minter, authtypes.Burner},
 		hardtypes.ModuleAccountName:     {authtypes.Minter},
 		savingstypes.ModuleAccountName:  nil,
-		liquidtypes.ModuleAccountName:   {authtypes.Minter, authtypes.Burner},
+		liquidtypes.ModuleAccountName:   {authtypes.Burner},
 		earntypes.ModuleAccountName:     nil,
 		kavadisttypes.FundModuleAccount: nil,
 		minttypes.ModuleName:            {authtypes.Minter},
@@ -932,6 +932,7 @@ func NewApp(
 		evmtypes.ModuleName,
 		feemarkettypes.ModuleName,
 		kavadisttypes.ModuleName,
+		liquidtypes.ModuleName,
 		auctiontypes.ModuleName,
 		issuancetypes.ModuleName,
 		savingstypes.ModuleName,
@@ -951,7 +952,6 @@ func NewApp(
 		paramstypes.ModuleName,
 		upgradetypes.ModuleName,
 		validatorvestingtypes.ModuleName,
-		liquidtypes.ModuleName,
 		routertypes.ModuleName,
 		metricstypes.ModuleName,
 		consensusparamtypes.ModuleName,
@@ -1058,10 +1058,13 @@ func (app *App) InitChainer(ctx sdk.Context, req abci.RequestInitChain) abci.Res
 		panic(err)
 	}
 
-	// The SDK skips absent modules. Always check the permissions of KavaDist
-	// accounts restored by x/auth, even for a partial genesis.
+	// The SDK skips absent modules. Check restored module account permissions
+	// even when a partial genesis includes only x/auth for these accounts.
 	if genesisState[kavadisttypes.ModuleName] == nil {
 		genesisState[kavadisttypes.ModuleName] = kavadist.AppModuleBasic{}.DefaultGenesis(app.appCodec)
+	}
+	if genesisState[liquidtypes.ModuleName] == nil {
+		genesisState[liquidtypes.ModuleName] = liquid.AppModuleBasic{}.DefaultGenesis(app.appCodec)
 	}
 
 	// Store current module versions in kava-10 to setup future in-place upgrades.

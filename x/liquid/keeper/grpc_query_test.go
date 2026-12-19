@@ -12,6 +12,7 @@ import (
 
 	"github.com/kava-labs/kava/app"
 	"github.com/kava-labs/kava/x/liquid/keeper"
+	liquidtestutil "github.com/kava-labs/kava/x/liquid/testutil"
 	"github.com/kava-labs/kava/x/liquid/types"
 )
 
@@ -169,6 +170,10 @@ func (suite *grpcQueryTestSuite) TestQueryDelegatedBalance() {
 }
 
 func (suite *grpcQueryTestSuite) TestQueryTotalSupply() {
+	seed := func(owner sdk.AccAddress, validator sdk.ValAddress, tokens sdkmath.Int) {
+		liquidtestutil.SeedDerivative(suite.T(), suite.App, suite.Ctx, owner, validator, tokens)
+	}
+
 	testCases := []struct {
 		name          string
 		setup         func()
@@ -192,13 +197,7 @@ func (suite *grpcQueryTestSuite) TestQueryTotalSupply() {
 				suite.CreateDelegation(valAcc.GetAddress().Bytes(), delAcc.GetAddress(), initBalance.Amount)
 				staking.EndBlocker(suite.Ctx, suite.StakingKeeper) // bond the validator
 
-				_, err := suite.Keeper.MintDerivative(
-					suite.Ctx,
-					delAcc.GetAddress(),
-					valAcc.GetAddress().Bytes(),
-					initBalance,
-				)
-				suite.Require().NoError(err)
+				seed(delAcc.GetAddress(), valAcc.GetAddress().Bytes(), initBalance.Amount)
 			},
 			expectedTotal: i(1e9),
 			expectedErr:   nil,
@@ -217,10 +216,8 @@ func (suite *grpcQueryTestSuite) TestQueryTotalSupply() {
 				suite.CreateDelegation(val2Acc.GetAddress().Bytes(), delAcc.GetAddress(), initBalance.Amount)
 				staking.EndBlocker(suite.Ctx, suite.StakingKeeper) // bond the validator
 
-				_, err := suite.Keeper.MintDerivative(suite.Ctx, delAcc.GetAddress(), val1Acc.GetAddress().Bytes(), initBalance)
-				suite.Require().NoError(err)
-				_, err = suite.Keeper.MintDerivative(suite.Ctx, delAcc.GetAddress(), val2Acc.GetAddress().Bytes(), initBalance)
-				suite.Require().NoError(err)
+				seed(delAcc.GetAddress(), val1Acc.GetAddress().Bytes(), initBalance.Amount)
+				seed(delAcc.GetAddress(), val2Acc.GetAddress().Bytes(), initBalance.Amount)
 			},
 			expectedTotal: i(2e9),
 			expectedErr:   nil,
@@ -238,10 +235,8 @@ func (suite *grpcQueryTestSuite) TestQueryTotalSupply() {
 				suite.CreateDelegation(valAcc.GetAddress().Bytes(), del2Acc.GetAddress(), initBalance.Amount)
 				staking.EndBlocker(suite.Ctx, suite.StakingKeeper) // bond the validator
 
-				_, err := suite.Keeper.MintDerivative(suite.Ctx, del1Acc.GetAddress(), valAcc.GetAddress().Bytes(), initBalance)
-				suite.Require().NoError(err)
-				_, err = suite.Keeper.MintDerivative(suite.Ctx, del2Acc.GetAddress(), valAcc.GetAddress().Bytes(), initBalance)
-				suite.Require().NoError(err)
+				seed(del1Acc.GetAddress(), valAcc.GetAddress().Bytes(), initBalance.Amount)
+				seed(del2Acc.GetAddress(), valAcc.GetAddress().Bytes(), initBalance.Amount)
 			},
 			expectedTotal: i(2e9),
 			expectedErr:   nil,
@@ -260,10 +255,8 @@ func (suite *grpcQueryTestSuite) TestQueryTotalSupply() {
 				suite.CreateDelegation(val2Acc.GetAddress().Bytes(), delAcc.GetAddress(), initBalance.Amount)
 				staking.EndBlocker(suite.Ctx, suite.StakingKeeper) // bond the validator
 
-				_, err := suite.Keeper.MintDerivative(suite.Ctx, delAcc.GetAddress(), val1Acc.GetAddress().Bytes(), initBalance)
-				suite.Require().NoError(err)
-				_, err = suite.Keeper.MintDerivative(suite.Ctx, delAcc.GetAddress(), val2Acc.GetAddress().Bytes(), initBalance)
-				suite.Require().NoError(err)
+				seed(delAcc.GetAddress(), val1Acc.GetAddress().Bytes(), initBalance.Amount)
+				seed(delAcc.GetAddress(), val2Acc.GetAddress().Bytes(), initBalance.Amount)
 
 				suite.SlashValidator(val2Acc.GetAddress().Bytes(), d("0.1"))
 			},

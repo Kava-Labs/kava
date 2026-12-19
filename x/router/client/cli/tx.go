@@ -27,8 +27,6 @@ func GetTxCmd() *cobra.Command {
 	}
 
 	cmds := []*cobra.Command{
-		getCmdMintDeposit(),
-		getCmdDelegateMintDeposit(),
 		getCmdWithdrawBurn(),
 		getCmdWithdrawBurnUndelegate(),
 	}
@@ -40,72 +38,6 @@ func GetTxCmd() *cobra.Command {
 	liquidTxCmd.AddCommand(cmds...)
 
 	return liquidTxCmd
-}
-
-func getCmdMintDeposit() *cobra.Command {
-	return &cobra.Command{
-		Use:   "mint-deposit [validator-addr] [amount]",
-		Short: "mints staking derivative from a delegation and deposits them to earn",
-		Args:  cobra.ExactArgs(2),
-		Example: fmt.Sprintf(
-			`%s tx %s mint-deposit kavavaloper16lnfpgn6llvn4fstg5nfrljj6aaxyee9z59jqd 10000000ukava --from <key>`, version.AppName, types.ModuleName,
-		),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			clientCtx, err := client.GetClientTxContext(cmd)
-			if err != nil {
-				return err
-			}
-
-			valAddr, err := sdk.ValAddressFromBech32(args[0])
-			if err != nil {
-				return errorsmod.Wrap(sdkerrors.ErrInvalidAddress, err.Error())
-			}
-
-			coin, err := sdk.ParseCoinNormalized(args[1])
-			if err != nil {
-				return err
-			}
-
-			msg := types.NewMsgMintDeposit(clientCtx.GetFromAddress(), valAddr, coin)
-			if err := msg.ValidateBasic(); err != nil {
-				return err
-			}
-			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), msg)
-		},
-	}
-}
-
-func getCmdDelegateMintDeposit() *cobra.Command {
-	return &cobra.Command{
-		Use:   "delegate-mint-deposit [validator-addr] [amount]",
-		Short: "delegates tokens, mints staking derivative from a them, and deposits them to earn",
-		Args:  cobra.ExactArgs(2),
-		Example: fmt.Sprintf(
-			`%s tx %s delegate-mint-deposit kavavaloper16lnfpgn6llvn4fstg5nfrljj6aaxyee9z59jqd 10000000ukava --from <key>`, version.AppName, types.ModuleName,
-		),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			clientCtx, err := client.GetClientTxContext(cmd)
-			if err != nil {
-				return err
-			}
-
-			valAddr, err := sdk.ValAddressFromBech32(args[0])
-			if err != nil {
-				return errorsmod.Wrap(sdkerrors.ErrInvalidAddress, err.Error())
-			}
-
-			coin, err := sdk.ParseCoinNormalized(args[1])
-			if err != nil {
-				return err
-			}
-
-			msg := types.NewMsgDelegateMintDeposit(clientCtx.GetFromAddress(), valAddr, coin)
-			if err := msg.ValidateBasic(); err != nil {
-				return err
-			}
-			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), msg)
-		},
-	}
 }
 
 func getCmdWithdrawBurn() *cobra.Command {

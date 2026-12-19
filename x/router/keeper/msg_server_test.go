@@ -13,6 +13,7 @@ import (
 
 	"github.com/kava-labs/kava/app"
 	earntypes "github.com/kava-labs/kava/x/earn/types"
+	liquidtestutil "github.com/kava-labs/kava/x/liquid/testutil"
 	"github.com/kava-labs/kava/x/router/keeper"
 	"github.com/kava-labs/kava/x/router/testutil"
 	"github.com/kava-labs/kava/x/router/types"
@@ -32,55 +33,6 @@ func (suite *msgServerTestSuite) SetupTest() {
 
 func TestMsgServerTestSuite(t *testing.T) {
 	suite.Run(t, new(msgServerTestSuite))
-}
-
-func (suite *msgServerTestSuite) TestMintDeposit_Events() {
-	user, valAddr, delegation := suite.setupValidatorAndDelegation()
-	suite.setupEarnForDeposits(valAddr)
-
-	msg := types.NewMsgMintDeposit(
-		user,
-		valAddr,
-		suite.NewBondCoin(delegation),
-	)
-	_, err := suite.msgServer.MintDeposit(sdk.WrapSDKContext(suite.Ctx), msg)
-	suite.Require().NoError(err)
-
-	suite.EventsContains(suite.Ctx.EventManager().Events(),
-		sdk.NewEvent(sdk.EventTypeMessage,
-			sdk.NewAttribute(sdk.AttributeKeyModule, types.ModuleName),
-			sdk.NewAttribute(sdk.AttributeKeySender, user.String()),
-		),
-	)
-}
-
-func (suite *msgServerTestSuite) TestDelegateMintDeposit_Events() {
-	user, valAddr, balance := suite.setupValidator()
-	suite.setupEarnForDeposits(valAddr)
-
-	msg := types.NewMsgDelegateMintDeposit(
-		user,
-		valAddr,
-		suite.NewBondCoin(balance),
-	)
-	_, err := suite.msgServer.DelegateMintDeposit(sdk.WrapSDKContext(suite.Ctx), msg)
-	suite.Require().NoError(err)
-
-	suite.EventsContains(suite.Ctx.EventManager().Events(),
-		sdk.NewEvent(sdk.EventTypeMessage,
-			sdk.NewAttribute(sdk.AttributeKeyModule, types.ModuleName),
-			sdk.NewAttribute(sdk.AttributeKeySender, user.String()),
-		),
-	)
-	expectedShares := sdk.NewDecFromInt(msg.Amount.Amount) // no slashes so shares equal staked tokens
-	suite.EventsContains(suite.Ctx.EventManager().Events(),
-		sdk.NewEvent(
-			stakingtypes.EventTypeDelegate,
-			sdk.NewAttribute(stakingtypes.AttributeKeyValidator, msg.Validator),
-			sdk.NewAttribute(sdk.AttributeKeyAmount, msg.Amount.String()),
-			sdk.NewAttribute(stakingtypes.AttributeKeyNewShares, expectedShares.String()),
-		),
-	)
 }
 
 func (suite *msgServerTestSuite) TestWithdrawBurn_Events() {
@@ -137,7 +89,7 @@ func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_Events() {
 	)
 }
 
-func (suite *msgServerTestSuite) TestMintDepositAndWithdrawBurn_TransferEntireBalance() {
+func (suite *msgServerTestSuite) TestWithdrawBurn_TransferEntireBalance() {
 	_, addrs := app.GeneratePrivKeyAddressPairs(5)
 	valAccAddr, user := addrs[0], addrs[1]
 	valAddr := sdk.ValAddress(valAccAddr)
@@ -162,13 +114,7 @@ func (suite *msgServerTestSuite) TestMintDepositAndWithdrawBurn_TransferEntireBa
 	delegation := suite.QueryStaking_Delegation(valAddr, user)
 	suite.Equal(sdkmath.NewInt(333_333_333), delegation.Balance.Amount)
 
-	msgDeposit := types.NewMsgMintDeposit(
-		user,
-		valAddr,
-		delegation.Balance,
-	)
-	_, err := suite.msgServer.MintDeposit(sdk.WrapSDKContext(suite.Ctx), msgDeposit)
-	suite.Require().NoError(err)
+	suite.seedVault(user, valAddr, delegation.Balance.Amount)
 
 	// There should be no extractable balance left in delegation
 	suite.DelegationBalanceLessThan(valAddr, user, sdkmath.NewInt(1))
@@ -186,7 +132,7 @@ func (suite *msgServerTestSuite) TestMintDepositAndWithdrawBurn_TransferEntireBa
 		valAddr,
 		deposit.Value[0],
 	)
-	_, err = suite.msgServer.WithdrawBurn(sdk.WrapSDKContext(suite.Ctx), msgWithdraw)
+	_, err := suite.msgServer.WithdrawBurn(sdk.WrapSDKContext(suite.Ctx), msgWithdraw)
 	suite.Require().NoError(err)
 
 	// There should be no earn deposit left (earn removes dust amounts)
@@ -197,7 +143,7 @@ func (suite *msgServerTestSuite) TestMintDepositAndWithdrawBurn_TransferEntireBa
 	suite.DelegationBalanceInDeltaBelow(valAddr, user, sdkmath.NewInt(333_333_332), sdkmath.NewInt(2))
 }
 
-func (suite *msgServerTestSuite) TestDelegateMintDepositAndWithdrawBurnUndelegate_TransferEntireBalance() {
+func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_TransferEntireBalance() {
 	_, addrs := app.GeneratePrivKeyAddressPairs(5)
 	valAccAddr, user := addrs[0], addrs[1]
 	valAddr := sdk.ValAddress(valAccAddr)
@@ -225,13 +171,8 @@ func (suite *msgServerTestSuite) TestDelegateMintDepositAndWithdrawBurnUndelegat
 
 	// When delegation is created it will have 166_666_666.666666666666666666 shares
 	// newShares = validatorShares * newTokens/validatorTokens, truncated to 18 decimals
-	msgDeposit := types.NewMsgDelegateMintDeposit(
-		user,
-		valAddr,
-		balance[0],
-	)
-	_, err := suite.msgServer.DelegateMintDeposit(sdk.WrapSDKContext(suite.Ctx), msgDeposit)
-	suite.Require().NoError(err)
+	suite.CreateDelegation(valAddr, user, balance[0].Amount)
+	suite.seedVault(user, valAddr, balance[0].Amount)
 
 	// All spendable balance should be withdrawn
 	suite.AccountSpendableBalanceEqual(user, sdk.NewCoins())
@@ -251,7 +192,7 @@ func (suite *msgServerTestSuite) TestDelegateMintDepositAndWithdrawBurnUndelegat
 		valAddr,
 		deposit.Value[0],
 	)
-	_, err = suite.msgServer.WithdrawBurnUndelegate(sdk.WrapSDKContext(suite.Ctx), msgWithdraw)
+	_, err := suite.msgServer.WithdrawBurnUndelegate(sdk.WrapSDKContext(suite.Ctx), msgWithdraw)
 	suite.Require().NoError(err)
 
 	// There should be no earn deposit left (earn removes dust amounts)
@@ -262,21 +203,6 @@ func (suite *msgServerTestSuite) TestDelegateMintDepositAndWithdrawBurnUndelegat
 	suite.AccountBalanceOfEqual(user, derivativeDenom, sdk.ZeroInt())
 	// User should have most of their original balance back in an unbonding delegation
 	suite.UnbondingDelegationInDeltaBelow(valAddr, user, userBalance, sdkmath.NewInt(2))
-}
-
-func (suite *msgServerTestSuite) setupValidator() (sdk.AccAddress, sdk.ValAddress, sdkmath.Int) {
-	_, addrs := app.GeneratePrivKeyAddressPairs(5)
-	valAccAddr, user := addrs[0], addrs[1]
-	valAddr := sdk.ValAddress(valAccAddr)
-
-	balance := sdkmath.NewInt(1e9)
-
-	suite.CreateAccountWithAddress(valAccAddr, suite.NewBondCoins(balance))
-	suite.CreateAccountWithAddress(user, suite.NewBondCoins(balance))
-
-	suite.CreateNewUnbondedValidator(valAddr, balance)
-	staking.EndBlocker(suite.Ctx, suite.StakingKeeper)
-	return user, valAddr, balance
 }
 
 func (suite *msgServerTestSuite) setupValidatorAndDelegation() (sdk.AccAddress, sdk.ValAddress, sdkmath.Int) {
@@ -306,17 +232,11 @@ func (suite *msgServerTestSuite) setupDerivatives() (sdk.AccAddress, sdk.ValAddr
 	user, valAddr, delegation := suite.setupValidatorAndDelegation()
 	suite.setupEarnForDeposits(valAddr)
 
-	msg := types.NewMsgMintDeposit(
-		user,
-		valAddr,
-		suite.NewBondCoin(delegation),
-	)
-	_, err := suite.msgServer.MintDeposit(sdk.WrapSDKContext(suite.Ctx), msg)
-	suite.Require().NoError(err)
+	return user, valAddr, suite.seedVault(user, valAddr, delegation)
+}
 
-	derivativeDenom := fmt.Sprintf("bkava-%s", valAddr)
-	derivatives, err := suite.EarnKeeper.GetVaultAccountValue(suite.Ctx, derivativeDenom, user)
-	suite.Require().NoError(err)
-
-	return user, valAddr, derivatives
+func (suite *msgServerTestSuite) seedVault(user sdk.AccAddress, validator sdk.ValAddress, tokens sdkmath.Int) sdk.Coin {
+	coin := liquidtestutil.SeedDerivative(suite.T(), suite.App, suite.Ctx, user, validator, tokens)
+	suite.Require().NoError(suite.EarnKeeper.Deposit(suite.Ctx, user, coin, earntypes.STRATEGY_TYPE_SAVINGS))
+	return coin
 }

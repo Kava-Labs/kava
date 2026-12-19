@@ -10,7 +10,6 @@ import (
 	"github.com/cosmos/cosmos-sdk/client/flags"
 	"github.com/cosmos/cosmos-sdk/client/tx"
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	"github.com/cosmos/cosmos-sdk/version"
 
 	"github.com/kava-labs/kava/x/liquid/types"
@@ -26,52 +25,10 @@ func GetTxCmd() *cobra.Command {
 		RunE:                       client.ValidateCmd,
 	}
 
-	cmds := []*cobra.Command{
-		getCmdMintDerivative(),
-		getCmdBurnDerivative(),
-	}
-
-	for _, cmd := range cmds {
-		flags.AddTxFlagsToCmd(cmd)
-	}
-
-	liquidTxCmd.AddCommand(cmds...)
-
+	burn := getCmdBurnDerivative()
+	flags.AddTxFlagsToCmd(burn)
+	liquidTxCmd.AddCommand(burn)
 	return liquidTxCmd
-}
-
-func getCmdMintDerivative() *cobra.Command {
-	return &cobra.Command{
-		Use:   "mint [validator-addr] [amount]",
-		Short: "mints staking derivative from a delegation",
-		Long:  "Mint removes a portion of a user's staking delegation and issues them validator specific staking derivative tokens.",
-		Args:  cobra.ExactArgs(2),
-		Example: fmt.Sprintf(
-			`%s tx %s mint kavavaloper16lnfpgn6llvn4fstg5nfrljj6aaxyee9z59jqd 10000000ukava --from <key>`, version.AppName, types.ModuleName,
-		),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			clientCtx, err := client.GetClientTxContext(cmd)
-			if err != nil {
-				return err
-			}
-
-			valAddr, err := sdk.ValAddressFromBech32(args[0])
-			if err != nil {
-				return errorsmod.Wrap(sdkerrors.ErrInvalidAddress, err.Error())
-			}
-
-			coin, err := sdk.ParseCoinNormalized(args[1])
-			if err != nil {
-				return err
-			}
-
-			msg := types.NewMsgMintDerivative(clientCtx.GetFromAddress(), valAddr, coin)
-			if err := msg.ValidateBasic(); err != nil {
-				return err
-			}
-			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
-		},
-	}
 }
 
 func getCmdBurnDerivative() *cobra.Command {

@@ -44,20 +44,9 @@ func (msg MsgMintDeposit) Route() string { return RouterKey }
 // Type returns a human-readable string for the message, intended for utilization within tags.
 func (msg MsgMintDeposit) Type() string { return TypeMsgMintDeposit }
 
-// ValidateBasic does a simple validation check that doesn't require access to any other information.
-func (msg MsgMintDeposit) ValidateBasic() error {
-	if _, err := sdk.AccAddressFromBech32(msg.Depositor); err != nil {
-		return errorsmod.Wrapf(sdkerrors.ErrInvalidAddress, "invalid depositor address: %s", err)
-	}
-
-	if _, err := sdk.ValAddressFromBech32(msg.Validator); err != nil {
-		return errorsmod.Wrapf(sdkerrors.ErrInvalidAddress, "invalid validator address: %s", err)
-	}
-
-	if msg.Amount.IsNil() || !msg.Amount.IsValid() || msg.Amount.IsZero() {
-		return errorsmod.Wrapf(sdkerrors.ErrInvalidCoins, "'%s'", msg.Amount)
-	}
-	return nil
+// ValidateBasic rejects new mints before ante processing while keeping historical messages decodable.
+func (MsgMintDeposit) ValidateBasic() error {
+	return sdkerrors.ErrNotSupported.Wrap("bKAVA minting is closed")
 }
 
 // GetSignBytes gets the canonical byte representation of the Msg.
@@ -87,20 +76,9 @@ func (msg MsgDelegateMintDeposit) Route() string { return RouterKey }
 // Type returns a human-readable string for the message, intended for utilization within tags.
 func (msg MsgDelegateMintDeposit) Type() string { return TypeMsgDelegateMintDeposit }
 
-// ValidateBasic does a simple validation check that doesn't require access to any other information.
-func (msg MsgDelegateMintDeposit) ValidateBasic() error {
-	if _, err := sdk.AccAddressFromBech32(msg.Depositor); err != nil {
-		return errorsmod.Wrapf(sdkerrors.ErrInvalidAddress, "invalid depositor address: %s", err)
-	}
-
-	if _, err := sdk.ValAddressFromBech32(msg.Validator); err != nil {
-		return errorsmod.Wrapf(sdkerrors.ErrInvalidAddress, "invalid validator address: %s", err)
-	}
-
-	if msg.Amount.IsNil() || !msg.Amount.IsValid() || msg.Amount.IsZero() {
-		return errorsmod.Wrapf(sdkerrors.ErrInvalidCoins, "'%s'", msg.Amount)
-	}
-	return nil
+// ValidateBasic rejects new mints before ante processing while keeping historical messages decodable.
+func (MsgDelegateMintDeposit) ValidateBasic() error {
+	return sdkerrors.ErrNotSupported.Wrap("bKAVA minting is closed")
 }
 
 // GetSignBytes gets the canonical byte representation of the Msg.

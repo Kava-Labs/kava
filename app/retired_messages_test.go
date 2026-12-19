@@ -49,8 +49,8 @@ func TestRetiredIncentiveModule(t *testing.T) {
 }
 
 // Historical requests and results must still unpack, including inside Authz.
-// A rejected claim must never reach fee deduction or change a signer sequence.
-func TestRetiredIncentiveTransactions(t *testing.T) {
+// A retired operation must never reach fee deduction or change a signer sequence.
+func TestRetiredTransactions(t *testing.T) {
 	app := NewTestApp()
 	cfg := MakeEncodingConfig()
 	ownerKey := secp256k1.GenPrivKeyFromSecret([]byte("retired incentive test"))
@@ -62,12 +62,12 @@ func TestRetiredIncentiveTransactions(t *testing.T) {
 	genesis := NewFundedGenStateWithSameCoins(app.appCodec, funds, []sdk.AccAddress{owner, grantee})
 	app.InitializeFromGenesisStatesWithTime(start, genesis)
 	ctx := app.NewContext(false, tmproto.Header{Height: 2, Time: start, ChainID: TestChainId})
-	signed := func(key *secp256k1.PrivKey, msg sdk.Msg) []byte {
+	signed := func(key *secp256k1.PrivKey, msgs ...sdk.Msg) []byte {
 		t.Helper()
 		signer := sdk.AccAddress(key.PubKey().Address())
 		acc := app.accountKeeper.GetAccount(ctx, signer)
 		rng := rand.New(rand.NewSource(1)) //nolint:gosec // The SDK uses this to generate a repeatable test memo.
-		txn, err := sims.GenSignedMockTx(rng, cfg.TxConfig, []sdk.Msg{msg},
+		txn, err := sims.GenSignedMockTx(rng, cfg.TxConfig, msgs,
 			sdk.NewCoins(sdk.NewInt64Coin("ukava", 100)), 500_000, TestChainId,
 			[]uint64{acc.GetAccountNumber()}, []uint64{acc.GetSequence()}, key)
 		require.NoError(t, err)
@@ -75,49 +75,62 @@ func TestRetiredIncentiveTransactions(t *testing.T) {
 		require.NoError(t, err)
 		return raw
 	}
-	rejectClaim := func(key *secp256k1.PrivKey, msg sdk.Msg) {
+	reject := func(key *secp256k1.PrivKey, msgs ...sdk.Msg) {
 		t.Helper()
-		raw := signed(key, msg)
+		raw := signed(key, msgs...)
+		decoded, err := cfg.TxConfig.TxDecoder()(raw)
+		require.NoError(t, err)
+		require.Len(t, decoded.GetMsgs(), len(msgs))
 		check := app.CheckTx(abci.RequestCheckTx{Tx: raw})
 		require.Equal(t, sdkerrors.ErrNotSupported.ABCICode(), check.Code, check.Log)
 		deliver := app.DeliverTx(abci.RequestDeliverTx{Tx: raw})
 		require.Equal(t, sdkerrors.ErrNotSupported.ABCICode(), deliver.Code, deliver.Log)
 	}
 
-	// v0.28.2 encoded the USDX multiplier directly and the other five as
-	// repeated selections. These fixtures use the signer above and "large".
+	// v0.28.2 request bytes for this signer, decoded independently of the
+	// current constructors. All three mint requests use the same wire fields.
 	const sender = "0a2b6b61766131767361767a753530636b39367763646b68673773386466303677636a647a3938763273657a6a"
-	for _, name := range []string{"USDXMinting", "Hard", "Delegator", "Swap", "Savings", "Earn"} {
-		kind := "MsgClaim" + name + "Reward"
-		url := "/kava.incentive.v1beta1." + kind
-		payload := sender + "120e0a05756b61766112056c61726765"
-		if name == "USDXMinting" {
-			payload = sender + "12056c61726765"
-		}
-		bz, err := hex.DecodeString(payload)
+	var retired []string
+	checkRetired := func(moduleName, kind, payload string) {
+		t.Helper()
+		url := "/kava." + moduleName + ".v1beta1." + kind
+		retired = append(retired, url)
+		bz, err := hex.DecodeString(sender + payload)
 		require.NoError(t, err)
-		var claim sdk.Msg
-		require.NoError(t, app.appCodec.UnpackAny(&codectypes.Any{TypeUrl: url, Value: bz}, &claim))
-		require.Equal(t, []sdk.AccAddress{owner}, claim.GetSigners())
-		require.Nil(t, app.MsgServiceRouter().Handler(claim))
+		var msg sdk.Msg
+		require.NoError(t, app.appCodec.UnpackAny(&codectypes.Any{TypeUrl: url, Value: bz}, &msg))
+		require.Equal(t, []sdk.AccAddress{owner}, msg.GetSigners())
+		require.Nil(t, app.MsgServiceRouter().Handler(msg))
 		var response tx.MsgResponse
 		require.NoError(t, app.appCodec.UnpackAny(&codectypes.Any{TypeUrl: url + "Response"}, &response))
 		require.NotNil(t, response)
-		amino, err := cfg.Amino.MarshalJSON(claim)
+		amino, err := cfg.Amino.MarshalJSON(msg)
 		require.NoError(t, err)
-		require.Contains(t, string(amino), "incentive/"+kind)
+		require.Contains(t, string(amino), moduleName+"/"+kind)
 		var decoded sdk.Msg
 		require.NoError(t, cfg.Amino.UnmarshalJSON(amino, &decoded))
-		require.Equal(t, claim, decoded)
+		require.Equal(t, msg, decoded)
 
-		rejectClaim(ownerKey, claim)
+		reject(ownerKey, msg)
+		reject(ownerKey, bank.NewMsgSend(owner, grantee, sdk.NewCoins(ukava(1))), msg)
 		auth := authz.NewGenericAuthorization(url)
 		require.NoError(t, app.authzKeeper.SaveGrant(ctx, grantee, owner, auth, nil))
-		exec := authz.NewMsgExec(grantee, []sdk.Msg{claim})
-		rejectClaim(granteeKey, &exec)
+		exec := authz.NewMsgExec(grantee, []sdk.Msg{msg})
+		reject(granteeKey, &exec)
 		nested := authz.NewMsgExec(grantee, []sdk.Msg{&exec})
-		rejectClaim(granteeKey, &nested)
+		reject(granteeKey, &nested)
 	}
+	// USDX encoded the multiplier directly, the other claims as repeated selections.
+	checkRetired("incentive", "MsgClaimUSDXMintingReward", "12056c61726765")
+	for _, name := range []string{"Hard", "Delegator", "Swap", "Savings", "Earn"} {
+		checkRetired("incentive", "MsgClaim"+name+"Reward", "120e0a05756b61766112056c61726765")
+	}
+	const mint = "12326b61766176616c6f7065723179706a70" +
+		"306d3034707970373368776774633064676b783065397272796465636b6577613432" +
+		"1a0a0a05756b617661120131"
+	checkRetired("liquid", "MsgMintDerivative", mint)
+	checkRetired("router", "MsgMintDeposit", mint)
+	checkRetired("router", "MsgDelegateMintDeposit", mint)
 	for _, addr := range []sdk.AccAddress{owner, grantee} {
 		require.Equal(t, funds, app.bankKeeper.GetAllBalances(ctx, addr))
 		require.Zero(t, app.accountKeeper.GetAccount(ctx, addr).GetSequence())
@@ -131,7 +144,7 @@ func TestRetiredIncentiveTransactions(t *testing.T) {
 		require.Zero(t, check.Code, check.Log)
 		return app.DeliverTx(abci.RequestDeliverTx{Tx: raw})
 	}
-	for _, url := range incentive.ClaimMsgTypeURLs() {
+	for _, url := range retired {
 		// The owner can still revoke an old grant even though it cannot execute.
 		revoke := authz.NewMsgRevoke(owner, grantee, url)
 		res := submit(&revoke)

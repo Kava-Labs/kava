@@ -24,7 +24,16 @@ import (
 	community "github.com/kava-labs/kava/x/community/types"
 	incentive "github.com/kava-labs/kava/x/incentive/types"
 	kavadist "github.com/kava-labs/kava/x/kavadist/types"
+	liquid "github.com/kava-labs/kava/x/liquid/types"
 )
+
+func retiredSigningURLs() []string {
+	return append(incentive.ClaimMsgTypeURLs(),
+		"/kava.liquid.v1beta1.MsgMintDerivative",
+		"/kava.router.v1beta1.MsgMintDeposit",
+		"/kava.router.v1beta1.MsgDelegateMintDeposit",
+	)
+}
 
 // Run the unchanged payout on a discarded copy of the prior commit with the
 // next block's exact timestamp. Distribution consumes the fee collector later
@@ -55,11 +64,19 @@ func expectRewardBlock(t *testing.T, app *App, before sdk.Context) func(sdk.Cont
 	wantEVM := app.evmKeeper.GetParams(before)
 	allowed := wantEVM.EIP712AllowedMsgs
 	wantEVM.EIP712AllowedMsgs = nil
-	retired := incentive.ClaimMsgTypeURLs()
+	retired := retiredSigningURLs()
 	for _, msg := range allowed {
 		if !slices.Contains(retired, msg.MsgTypeUrl) {
 			wantEVM.EIP712AllowedMsgs = append(wantEVM.EIP712AllowedMsgs, msg)
 		}
+	}
+
+	// The upgrade must preserve the Liquid account and its number, including
+	// the case where a chain has never created one.
+	backer := address(liquid.ModuleAccountName)
+	wantLiquid := app.accountKeeper.GetAccount(before, backer)
+	if wantLiquid != nil {
+		wantLiquid.(*authtypes.ModuleAccount).Permissions = []string{authtypes.Burner}
 	}
 
 	return func(ctx sdk.Context, events []abci.Event) {
@@ -79,6 +96,7 @@ func expectRewardBlock(t *testing.T, app *App, before sdk.Context) func(sdk.Cont
 		require.Equal(t, wantMint, app.mintKeeper.GetParams(ctx))
 		requireRetiredKavaDist(t, app, ctx)
 		requireRetiredIncentive(t, app, ctx)
+		require.Equal(t, wantLiquid, app.accountKeeper.GetAccount(ctx, backer))
 		require.Equal(t, wantEVM, app.evmKeeper.GetParams(ctx))
 
 		paid, transferred := rewardEvents(t, app, events)
@@ -214,9 +232,9 @@ func TestV029RewardRetirement(t *testing.T) {
 
 	evmParams := app.evmKeeper.GetParams(ctx)
 	first := evm.EIP712AllowedMsg{MsgTypeUrl: "/cosmos.bank.v1beta1.MsgSend"}
-	last := evm.EIP712AllowedMsg{MsgTypeUrl: "/cosmos.staking.v1beta1.MsgDelegate"}
+	last := evm.EIP712AllowedMsg{MsgTypeUrl: "/kava.liquid.v1beta1.MsgBurnDerivative"}
 	evmParams.EIP712AllowedMsgs = []evm.EIP712AllowedMsg{first}
-	for _, url := range incentive.ClaimMsgTypeURLs() {
+	for _, url := range retiredSigningURLs() {
 		evmParams.EIP712AllowedMsgs = append(evmParams.EIP712AllowedMsgs, evm.EIP712AllowedMsg{MsgTypeUrl: url})
 	}
 	evmParams.EIP712AllowedMsgs = append(evmParams.EIP712AllowedMsgs, last)

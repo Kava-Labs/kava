@@ -20,6 +20,7 @@ import (
 	"github.com/kava-labs/kava/x/earn/keeper"
 	"github.com/kava-labs/kava/x/earn/testutil"
 	"github.com/kava-labs/kava/x/earn/types"
+	liquidtestutil "github.com/kava-labs/kava/x/liquid/testutil"
 	liquidtypes "github.com/kava-labs/kava/x/liquid/types"
 )
 
@@ -850,7 +851,7 @@ func (suite *grpcQueryTestSuite) createUnbondedValidator(address sdk.ValAddress,
 }
 
 // createAccountWithDerivatives creates an account with the given amount and denom of derivative token.
-// Internally, it creates a validator account and mints derivatives from the validator's self delegation.
+// The validator's self delegation backs the derivative balance.
 func (suite *grpcQueryTestSuite) createAccountWithDerivatives(denom string, amount sdkmath.Int) (sdk.AccAddress, sdk.Coin, sdk.Coins) {
 	valAddress, err := liquidtypes.ParseLiquidStakingTokenDenom(denom)
 	suite.Require().NoError(err)
@@ -867,13 +868,7 @@ func (suite *grpcQueryTestSuite) createAccountWithDerivatives(denom string, amou
 	err = suite.createUnbondedValidator(valAddress, selfDelegation, remainingSelfDelegation)
 	suite.Require().NoError(err)
 
-	toConvert := sdk.NewCoin(suite.bondDenom(), amount)
-	derivatives, err := suite.App.GetLiquidKeeper().MintDerivative(suite.Ctx,
-		address,
-		valAddress,
-		toConvert,
-	)
-	suite.Require().NoError(err)
+	derivatives := liquidtestutil.SeedDerivative(suite.T(), suite.App, suite.Ctx, address, valAddress, amount)
 
 	fullBalance := suite.BankKeeper.GetAllBalances(suite.Ctx, address)
 

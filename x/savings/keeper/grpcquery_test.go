@@ -15,6 +15,7 @@ import (
 	stakingkeeper "github.com/cosmos/cosmos-sdk/x/staking/keeper"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 	"github.com/kava-labs/kava/app"
+	liquidtestutil "github.com/kava-labs/kava/x/liquid/testutil"
 	liquidtypes "github.com/kava-labs/kava/x/liquid/types"
 	"github.com/kava-labs/kava/x/savings/keeper"
 	"github.com/kava-labs/kava/x/savings/types"
@@ -294,7 +295,7 @@ func (suite *grpcQueryTestSuite) createUnbondedValidator(address sdk.ValAddress,
 }
 
 // createAccountWithDerivatives creates an account with the given amount and denom of derivative token.
-// Internally, it creates a validator account and mints derivatives from the validator's self delegation.
+// The validator's self delegation backs the derivative balance.
 func (suite *grpcQueryTestSuite) createAccountWithDerivatives(denom string, amount sdkmath.Int) (sdk.AccAddress, sdk.Coin, sdk.Coins) {
 	bondDenom := suite.tApp.GetStakingKeeper().BondDenom(suite.ctx)
 	valAddress, err := liquidtypes.ParseLiquidStakingTokenDenom(denom)
@@ -317,13 +318,7 @@ func (suite *grpcQueryTestSuite) createAccountWithDerivatives(denom string, amou
 	err = suite.createUnbondedValidator(valAddress, selfDelegation, remainingSelfDelegation)
 	suite.Require().NoError(err)
 
-	toConvert := sdk.NewCoin(bondDenom, amount)
-	derivatives, err := suite.tApp.GetLiquidKeeper().MintDerivative(suite.ctx,
-		address,
-		valAddress,
-		toConvert,
-	)
-	suite.Require().NoError(err)
+	derivatives := liquidtestutil.SeedDerivative(suite.T(), suite.tApp, suite.ctx, address, valAddress, amount)
 
 	fullBalance := suite.tApp.GetBankKeeper().GetAllBalances(suite.ctx, address)
 
