@@ -94,6 +94,7 @@ func TestV029ProtocolFlows(t *testing.T) {
 				val, found := app.stakingKeeper.GetValidatorByConsAddr(ctx, header.ProposerAddress)
 				require.True(t, found)
 				user.validator = val.GetOperator()
+				seedLiquidDelegation(t, app, ctx, val, 10_000_000)
 				user.enter(t, app, ctx)
 				requireRetiredIncentive(t, app, ctx)
 				liquidAddr := app.accountKeeper.GetModuleAddress(liquid.ModuleAccountName)
@@ -175,7 +176,8 @@ func usdx(n int64) sdk.Coin  { return sdk.NewInt64Coin("usdx", n) }
 func bnb(n int64) sdk.Coin   { return sdk.NewInt64Coin("bnb", n) }
 
 func (u protocolUser) enter(t *testing.T, app *App, ctx sdk.Context) {
-	funds := sdk.NewCoins(bnb(110_000_000), ukava(500_000_000), usdx(100_000_000))
+	bkava := sdk.NewInt64Coin(app.liquidKeeper.GetLiquidStakingTokenDenom(u.validator), 10_000_000)
+	funds := sdk.NewCoins(bnb(110_000_000), ukava(490_000_000), usdx(100_000_000), bkava)
 	require.NoError(t, TestApp{App: *app}.FundAccount(ctx, u.addr, funds))
 	create := cdp.NewMsgCreateCDP(u.addr, bnb(100_000_000), usdx(20_000_000), "bnb-a")
 	deposit := hard.NewMsgDeposit(u.addr, sdk.NewCoins(ukava(100_000_000)))
@@ -186,7 +188,7 @@ func (u protocolUser) enter(t *testing.T, app *App, ctx sdk.Context) {
 		earn.NewMsgDeposit(u.addr.String(), usdx(5_000_000), earn.STRATEGY_TYPE_HARD),
 		earn.NewMsgDeposit(u.addr.String(), ukava(5_000_000), earn.STRATEGY_TYPE_SAVINGS),
 		staking.NewMsgDelegate(u.addr, u.validator, ukava(50_000_000)),
-		router.NewMsgDelegateMintDeposit(u.addr, u.validator, ukava(10_000_000)))
+		earn.NewMsgDeposit(u.addr.String(), bkava, earn.STRATEGY_TYPE_SAVINGS))
 }
 
 func (u protocolUser) modify(t *testing.T, app *App, ctx sdk.Context) {

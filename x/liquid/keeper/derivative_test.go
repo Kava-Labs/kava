@@ -11,6 +11,7 @@ import (
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	"github.com/kava-labs/kava/app"
+	liquidtestutil "github.com/kava-labs/kava/x/liquid/testutil"
 	"github.com/kava-labs/kava/x/liquid/types"
 )
 
@@ -238,84 +239,6 @@ func (suite *KeeperTestSuite) TestCalculateShares() {
 	}
 }
 
-func (suite *KeeperTestSuite) TestMintDerivative() {
-	_, addrs := app.GeneratePrivKeyAddressPairs(5)
-	valAccAddr, delegator := addrs[0], addrs[1]
-	valAddr := sdk.ValAddress(valAccAddr)
-	moduleAccAddress := authtypes.NewModuleAddress(types.ModuleAccountName)
-
-	initialBalance := i(1e9)
-	vestedBalance := i(500e6)
-
-	testCases := []struct {
-		name                    string
-		amount                  sdk.Coin
-		expectedDerivatives     sdkmath.Int
-		expectedSharesRemaining sdk.Dec
-		expectedSharesAdded     sdk.Dec
-		expectedErr             error
-	}{
-		{
-			name:                    "derivative is minted",
-			amount:                  suite.NewBondCoin(vestedBalance),
-			expectedDerivatives:     i(500e6),
-			expectedSharesRemaining: d("500000000.0"),
-			expectedSharesAdded:     d("500000000.0"),
-		},
-		{
-			name:        "error when the input denom isn't correct",
-			amount:      sdk.NewCoin("invalid", i(1000)),
-			expectedErr: types.ErrInvalidDenom,
-		},
-		{
-			name:        "error when shares cannot be calculated",
-			amount:      suite.NewBondCoin(initialBalance.Mul(i(100))),
-			expectedErr: sdkerrors.ErrInvalidRequest,
-		},
-		{
-			name:        "error when shares cannot be transferred",
-			amount:      suite.NewBondCoin(initialBalance), // trying to move vesting coins will fail in `TransferShares`
-			expectedErr: sdkerrors.ErrInsufficientFunds,
-		},
-	}
-
-	for _, tc := range testCases {
-		suite.Run(tc.name, func() {
-			suite.SetupTest()
-
-			suite.CreateAccountWithAddress(valAccAddr, suite.NewBondCoins(initialBalance))
-			suite.CreateVestingAccountWithAddress(delegator, suite.NewBondCoins(initialBalance), suite.NewBondCoins(vestedBalance))
-
-			suite.CreateNewUnbondedValidator(valAddr, initialBalance)
-			suite.CreateDelegation(valAddr, delegator, initialBalance)
-			staking.EndBlocker(suite.Ctx, suite.StakingKeeper)
-
-			_, err := suite.Keeper.MintDerivative(suite.Ctx, delegator, valAddr, tc.amount)
-
-			suite.Require().ErrorIs(err, tc.expectedErr)
-			if tc.expectedErr != nil {
-				// if an error is expected, state should be reverted so don't need to test state is unchanged
-				return
-			}
-
-			derivative := sdk.NewCoins(sdk.NewCoin(fmt.Sprintf("bkava-%s", valAddr), tc.expectedDerivatives))
-			suite.AccountBalanceEqual(delegator, derivative)
-
-			suite.DelegationSharesEqual(valAddr, delegator, tc.expectedSharesRemaining)
-			suite.DelegationSharesEqual(valAddr, moduleAccAddress, tc.expectedSharesAdded)
-
-			sharesTransferred := sdk.NewDecFromInt(initialBalance).Sub(tc.expectedSharesRemaining)
-			suite.EventsContains(suite.Ctx.EventManager().Events(), sdk.NewEvent(
-				types.EventTypeMintDerivative,
-				sdk.NewAttribute(types.AttributeKeyDelegator, delegator.String()),
-				sdk.NewAttribute(types.AttributeKeyValidator, valAddr.String()),
-				sdk.NewAttribute(sdk.AttributeKeyAmount, derivative.String()),
-				sdk.NewAttribute(types.AttributeKeySharesTransferred, sharesTransferred.String()),
-			))
-		})
-	}
-}
-
 func (suite *KeeperTestSuite) TestIsDerivativeDenom() {
 	_, addrs := app.GeneratePrivKeyAddressPairs(5)
 	valAccAddr1, delegator, valAccAddr2 := addrs[0], addrs[1], addrs[2]
@@ -408,9 +331,6 @@ func (suite *KeeperTestSuite) TestGetStakedTokensForDerivatives() {
 
 	suite.SlashValidator(valAddr3, d("0.05"))
 
-	_, err := suite.Keeper.MintDerivative(suite.Ctx, delegator, valAddr1, suite.NewBondCoin(delegateAmount))
-	suite.Require().NoError(err)
-
 	testCases := []struct {
 		name           string
 		derivatives    sdk.Coins
@@ -494,11 +414,8 @@ func (suite *KeeperTestSuite) TestGetDerivativeValue() {
 	suite.CreateDelegation(valAddr2, delegator, delegateAmount)
 	staking.EndBlocker(suite.Ctx, suite.StakingKeeper)
 
-	_, err := suite.Keeper.MintDerivative(suite.Ctx, delegator, valAddr1, suite.NewBondCoin(delegateAmount))
-	suite.Require().NoError(err)
-
-	_, err = suite.Keeper.MintDerivative(suite.Ctx, delegator, valAddr2, suite.NewBondCoin(delegateAmount))
-	suite.Require().NoError(err)
+	liquidtestutil.SeedDerivative(suite.T(), suite.App, suite.Ctx, delegator, valAddr1, delegateAmount)
+	liquidtestutil.SeedDerivative(suite.T(), suite.App, suite.Ctx, delegator, valAddr2, delegateAmount)
 
 	suite.SlashValidator(valAddr2, d("0.05"))
 

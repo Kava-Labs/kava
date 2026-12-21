@@ -79,6 +79,20 @@ func TestInternalTestnetStaking(t *testing.T) {
 	header, votes := initInternalTestnet(t, app, genesis)
 	// Both reserves come from the same 100 million KAVA testnet allocation.
 	ctx := app.NewContext(true, header)
+	signing := app.evmKeeper.GetParams(ctx)
+	for _, url := range retiredSigningURLs() {
+		require.Nil(t, signing.EIP712AllowedMsgFromMsgType(url))
+		require.NotContains(t, string(state["authz"]), url)
+	}
+	for _, url := range []string{
+		"/kava.liquid.v1beta1.MsgBurnDerivative",
+		"/kava.router.v1beta1.MsgWithdrawBurn",
+		"/kava.router.v1beta1.MsgWithdrawBurnUndelegate",
+	} {
+		require.NotNil(t, signing.EIP712AllowedMsgFromMsgType(url), url)
+	}
+	require.Contains(t, string(state["authz"]), "/kava.liquid.v1beta1.MsgBurnDerivative")
+
 	reserve := func(module string) int64 {
 		address := app.accountKeeper.GetModuleAddress(module)
 		return app.bankKeeper.GetBalance(ctx, address, "ukava").Amount.Int64()

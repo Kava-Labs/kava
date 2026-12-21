@@ -37,23 +37,9 @@ func (msg MsgMintDerivative) Route() string { return RouterKey }
 // Type returns a human-readable string for the message, intended for utilization within tags.
 func (msg MsgMintDerivative) Type() string { return TypeMsgMintDerivative }
 
-// ValidateBasic does a simple validation check that doesn't require access to any other information.
-func (msg MsgMintDerivative) ValidateBasic() error {
-	_, err := sdk.AccAddressFromBech32(msg.Sender)
-	if err != nil {
-		return errorsmod.Wrap(sdkerrors.ErrInvalidAddress, err.Error())
-	}
-
-	_, err = sdk.ValAddressFromBech32(msg.Validator)
-	if err != nil {
-		return errorsmod.Wrap(sdkerrors.ErrInvalidAddress, err.Error())
-	}
-
-	if msg.Amount.IsNil() || !msg.Amount.IsValid() || msg.Amount.IsZero() {
-		return errorsmod.Wrapf(sdkerrors.ErrInvalidCoins, "'%s'", msg.Amount)
-	}
-
-	return nil
+// ValidateBasic rejects new mints before ante processing while keeping historical messages decodable.
+func (MsgMintDerivative) ValidateBasic() error {
+	return sdkerrors.ErrNotSupported.Wrap("bKAVA minting is closed")
 }
 
 // GetSignBytes gets the canonical byte representation of the Msg.

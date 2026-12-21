@@ -399,15 +399,6 @@
         {
           "authorization": {
             "@type": "/cosmos.authz.v1beta1.GenericAuthorization",
-            "msg": "/kava.liquid.v1beta1.MsgMintDerivative"
-          },
-          "expiration": null,
-          "grantee": "kava10d07y265gmmuvt4z0w9aw880jnsr700jxh8cq5",
-          "granter": "kava17d2wax0zhjrrecvaszuyxdf5wcu5a0p4qlx3t5"
-        },
-        {
-          "authorization": {
-            "@type": "/cosmos.authz.v1beta1.GenericAuthorization",
             "msg": "/kava.swap.v1beta1.MsgDeposit"
           },
           "expiration": null,
@@ -1593,44 +1584,6 @@
             "nested_types": []
           },
           {
-            "msg_type_url": "/kava.router.v1beta1.MsgMintDeposit",
-            "msg_value_type_name": "MsgValueRouterMintDeposit",
-            "value_types": [
-              {
-                "name": "depositor",
-                "type": "string"
-              },
-              {
-                "name": "validator",
-                "type": "string"
-              },
-              {
-                "name": "amount",
-                "type": "Coin"
-              }
-            ],
-            "nested_types": []
-          },
-          {
-            "msg_type_url": "/kava.router.v1beta1.MsgDelegateMintDeposit",
-            "msg_value_type_name": "MsgValueRouterDelegateMintDeposit",
-            "value_types": [
-              {
-                "name": "depositor",
-                "type": "string"
-              },
-              {
-                "name": "validator",
-                "type": "string"
-              },
-              {
-                "name": "amount",
-                "type": "Coin"
-              }
-            ],
-            "nested_types": []
-          },
-          {
             "msg_type_url": "/kava.router.v1beta1.MsgWithdrawBurn",
             "msg_value_type_name": "MsgValueRouterWithdrawBurn",
             "value_types": [
@@ -1702,25 +1655,6 @@
               {
                 "name": "amount",
                 "type": "Coin[]"
-              }
-            ],
-            "nested_types": []
-          },
-          {
-            "msg_type_url": "/kava.liquid.v1beta1.MsgMintDerivative",
-            "msg_value_type_name": "MsgValueMintDerivative",
-            "value_types": [
-              {
-                "name": "sender",
-                "type": "string"
-              },
-              {
-                "name": "validator",
-                "type": "string"
-              },
-              {
-                "name": "amount",
-                "type": "Coin"
               }
             ],
             "nested_types": []

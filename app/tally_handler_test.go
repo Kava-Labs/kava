@@ -63,7 +63,7 @@ func (suite *tallyHandlerSuite) TestVotePower_AllSourcesCounted() {
 
 	validator := suite.delegateToNewBondedValidator(user.GetAddress(), sdkmath.NewInt(1e9))
 
-	derivatives := suite.mintDerivative(user.GetAddress(), validator.GetOperator(), sdkmath.NewInt(500e6))
+	derivatives := suite.seedDerivative(user.GetAddress(), validator.GetOperator(), sdkmath.NewInt(500e6))
 
 	suite.allowBKavaEarnDeposits()
 	suite.earnDeposit(
@@ -88,7 +88,7 @@ func (suite *tallyHandlerSuite) TestVotePower_UserOverridesValidator() {
 	validator := suite.delegateToNewBondedValidator(user.GetAddress(), delegated)
 	selfDelegated := validator.GetTokens().Sub(delegated)
 
-	derivatives := suite.mintDerivative(user.GetAddress(), validator.GetOperator(), sdkmath.NewInt(500e6))
+	derivatives := suite.seedDerivative(user.GetAddress(), validator.GetOperator(), sdkmath.NewInt(500e6))
 
 	suite.allowBKavaEarnDeposits()
 	suite.earnDeposit(
@@ -297,13 +297,17 @@ func (suite *tallyHandlerSuite) earnDeposit(owner sdk.AccAddress, derivative sdk
 	suite.Require().NoError(err)
 }
 
-func (suite *tallyHandlerSuite) mintDerivative(owner sdk.AccAddress, validator sdk.ValAddress, amount sdkmath.Int) sdk.Coin {
+func (suite *tallyHandlerSuite) seedDerivative(
+	owner sdk.AccAddress, validator sdk.ValAddress, amount sdkmath.Int,
+) sdk.Coin {
 	lk := suite.app.GetLiquidKeeper()
 
-	minted, err := lk.MintDerivative(suite.ctx, owner, validator, suite.newBondCoin(amount))
+	account := suite.app.GetAccountKeeper().GetModuleAccount(suite.ctx, liquidtypes.ModuleAccountName)
+	_, err := lk.TransferDelegation(suite.ctx, validator, owner, account.GetAddress(), sdk.NewDecFromInt(amount))
 	suite.Require().NoError(err)
-
-	return minted
+	coin := sdk.NewCoin(lk.GetLiquidStakingTokenDenom(validator), amount)
+	suite.Require().NoError(suite.app.FundAccount(suite.ctx, owner, sdk.NewCoins(coin)))
+	return coin
 }
 
 func (suite *tallyHandlerSuite) delegateToNewBondedValidator(delegator sdk.AccAddress, amount sdkmath.Int) stakingtypes.ValidatorI {

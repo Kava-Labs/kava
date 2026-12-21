@@ -1,7 +1,6 @@
 package types_test
 
 import (
-	fmt "fmt"
 	"testing"
 
 	sdkmath "cosmossdk.io/math"
@@ -51,7 +50,7 @@ func TestMsgBurnDerivative_Signing(t *testing.T) {
 	assert.Equal(t, signBytes, msg.GetSignBytes())
 }
 
-func TestMsg_Validate(t *testing.T) {
+func TestMsgBurnDerivative_Validate(t *testing.T) {
 	validAddress := mustAccAddressFromBech32("kava1gepm4nwzz40gtpur93alv9f9wm5ht4l0hzzw9d")
 	validValidatorAddress := mustValAddressFromBech32("kavavaloper1ypjp0m04pyp73hwgtc0dgkx0e9rrydeckewa42")
 	validCoin := sdk.NewInt64Coin("ukava", 1e9)
@@ -122,28 +121,14 @@ func TestMsg_Validate(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		msgs := []sdk.Msg{
-			&types.MsgMintDerivative{
+		t.Run(tc.name, func(t *testing.T) {
+			msg := types.MsgBurnDerivative{
 				Sender:    tc.msgArgs.sender,
 				Validator: tc.msgArgs.validator,
 				Amount:    tc.msgArgs.amount,
-			},
-			&types.MsgBurnDerivative{
-				Sender:    tc.msgArgs.sender,
-				Validator: tc.msgArgs.validator,
-				Amount:    tc.msgArgs.amount,
-			},
-		}
-		for _, msg := range msgs {
-			t.Run(fmt.Sprintf("%s/%T", tc.name, msg), func(t *testing.T) {
-				err := msg.ValidateBasic()
-				if tc.expectedErr == nil {
-					require.NoError(t, err)
-				} else {
-					require.ErrorIs(t, err, tc.expectedErr, "expected error '%s' not found in actual '%s'", tc.expectedErr, err)
-				}
-			})
-		}
+			}
+			require.ErrorIs(t, msg.ValidateBasic(), tc.expectedErr)
+		})
 	}
 }
 

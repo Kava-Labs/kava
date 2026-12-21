@@ -10,49 +10,8 @@ import (
 	"github.com/kava-labs/kava/x/liquid/types"
 )
 
-// MintDerivative removes a user's staking delegation and mints them equivalent staking derivative coins.
-//
-// The input staking token amount is used to calculate shares in the user's delegation, which are transferred to a delegation owned by the module.
-// Derivative coins are them minted and transferred to the user.
-func (k Keeper) MintDerivative(ctx sdk.Context, delegatorAddr sdk.AccAddress, valAddr sdk.ValAddress, amount sdk.Coin) (sdk.Coin, error) {
-	bondDenom := k.stakingKeeper.BondDenom(ctx)
-	if amount.Denom != bondDenom {
-		return sdk.Coin{}, errorsmod.Wrapf(types.ErrInvalidDenom, "expected %s", bondDenom)
-	}
-
-	derivativeAmount, shares, err := k.CalculateDerivativeSharesFromTokens(ctx, delegatorAddr, valAddr, amount.Amount)
-	if err != nil {
-		return sdk.Coin{}, err
-	}
-
-	// Fetching the module account will create it if it doesn't exist.
-	// This is necessary as otherwise TransferDelegation will create a normal account.
-	modAcc := k.accountKeeper.GetModuleAccount(ctx, types.ModuleAccountName)
-	if _, err := k.TransferDelegation(ctx, valAddr, delegatorAddr, modAcc.GetAddress(), shares); err != nil {
-		return sdk.Coin{}, err
-	}
-
-	liquidTokenDenom := k.GetLiquidStakingTokenDenom(valAddr)
-	liquidToken := sdk.NewCoin(liquidTokenDenom, derivativeAmount)
-	if err = k.mintCoins(ctx, delegatorAddr, sdk.NewCoins(liquidToken)); err != nil {
-		return sdk.Coin{}, err
-	}
-
-	ctx.EventManager().EmitEvent(
-		sdk.NewEvent(
-			types.EventTypeMintDerivative,
-			sdk.NewAttribute(types.AttributeKeyDelegator, delegatorAddr.String()),
-			sdk.NewAttribute(types.AttributeKeyValidator, valAddr.String()),
-			sdk.NewAttribute(sdk.AttributeKeyAmount, liquidToken.String()),
-			sdk.NewAttribute(types.AttributeKeySharesTransferred, shares.String()),
-		),
-	)
-
-	return liquidToken, nil
-}
-
-// CalculateDerivativeSharesFromTokens converts a staking token amount into its equivalent delegation shares, and staking derivative amount.
-// This combines the code for calculating the shares to be transferred, and the derivative coins to be minted.
+// CalculateDerivativeSharesFromTokens returns the whole bKAVA amount and exact
+// delegation shares corresponding to a staking token amount.
 func (k Keeper) CalculateDerivativeSharesFromTokens(ctx sdk.Context, delegator sdk.AccAddress, validator sdk.ValAddress, tokens sdkmath.Int) (sdkmath.Int, sdk.Dec, error) {
 	if !tokens.IsPositive() {
 		return sdkmath.Int{}, sdk.Dec{}, errorsmod.Wrap(types.ErrUntransferableShares, "token amount must be positive")
@@ -159,16 +118,6 @@ func (k Keeper) GetDerivativeValue(ctx sdk.Context, denom string) (sdk.Coin, err
 	return k.GetStakedTokensForDerivatives(ctx, sdk.NewCoins(k.bankKeeper.GetSupply(ctx, denom)))
 }
 
-func (k Keeper) mintCoins(ctx sdk.Context, receiver sdk.AccAddress, amount sdk.Coins) error {
-	if err := k.bankKeeper.MintCoins(ctx, types.ModuleAccountName, amount); err != nil {
-		return err
-	}
-	if err := k.bankKeeper.SendCoinsFromModuleToAccount(ctx, types.ModuleAccountName, receiver, amount); err != nil {
-		return err
-	}
-	return nil
-}
-
 func (k Keeper) burnCoins(ctx sdk.Context, sender sdk.AccAddress, amount sdk.Coins) error {
 	if err := k.bankKeeper.SendCoinsFromAccountToModule(ctx, sender, types.ModuleAccountName, amount); err != nil {
 		return err
@@ -179,7 +128,7 @@ func (k Keeper) burnCoins(ctx sdk.Context, sender sdk.AccAddress, amount sdk.Coi
 	return nil
 }
 
-// DerivativeFromTokens calculates the approximate amount of derivative coins that would be minted for a given amount of staking tokens.
+// DerivativeFromTokens converts a Router withdrawal amount to validator-specific derivative units.
 func (k Keeper) DerivativeFromTokens(ctx sdk.Context, valAddr sdk.ValAddress, tokens sdk.Coin) (sdk.Coin, error) {
 	bondDenom := k.stakingKeeper.BondDenom(ctx)
 	if tokens.Denom != bondDenom {
