@@ -15,7 +15,8 @@ func NewCommunityPoolProposalHandler(k keeper.Keeper) govv1beta1.Handler {
 	return func(ctx sdk.Context, content govv1beta1.Content) error {
 		switch c := content.(type) {
 		case *types.CommunityPoolDepositProposal:
-			return keeper.HandleCommunityPoolDepositProposal(ctx, k, c)
+			// Proposals submitted before the upgrade can still reach execution.
+			return sdkerrors.ErrNotSupported.Wrap("earn deposits are closed")
 		case *types.CommunityPoolWithdrawProposal:
 			return keeper.HandleCommunityPoolWithdrawProposal(ctx, k, c)
 		default:

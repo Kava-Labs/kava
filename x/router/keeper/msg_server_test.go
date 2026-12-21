@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/kava-labs/kava/app"
+	earntestutil "github.com/kava-labs/kava/x/earn/testutil"
 	earntypes "github.com/kava-labs/kava/x/earn/types"
 	liquidtestutil "github.com/kava-labs/kava/x/liquid/testutil"
 	"github.com/kava-labs/kava/x/router/keeper"
@@ -94,7 +95,7 @@ func (suite *msgServerTestSuite) TestWithdrawBurn_TransferEntireBalance() {
 	valAccAddr, user := addrs[0], addrs[1]
 	valAddr := sdk.ValAddress(valAccAddr)
 
-	derivativeDenom := suite.setupEarnForDeposits(valAddr)
+	derivativeDenom := suite.setupEarnVault(valAddr)
 
 	suite.CreateAccountWithAddress(valAccAddr, suite.NewBondCoins(sdkmath.NewInt(1e9)))
 	vesting := sdkmath.NewInt(1000)
@@ -148,7 +149,7 @@ func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_TransferEntireBalanc
 	valAccAddr, user := addrs[0], addrs[1]
 	valAddr := sdk.ValAddress(valAccAddr)
 
-	derivativeDenom := suite.setupEarnForDeposits(valAddr)
+	derivativeDenom := suite.setupEarnVault(valAddr)
 
 	valBalance := sdkmath.NewInt(1e9)
 	suite.CreateAccountWithAddress(valAccAddr, suite.NewBondCoins(valBalance))
@@ -221,22 +222,20 @@ func (suite *msgServerTestSuite) setupValidatorAndDelegation() (sdk.AccAddress, 
 	return user, valAddr, balance
 }
 
-func (suite *msgServerTestSuite) setupEarnForDeposits(valAddr sdk.ValAddress) string {
+func (suite *msgServerTestSuite) setupEarnVault(valAddr sdk.ValAddress) string {
 	suite.CreateVault("bkava", earntypes.StrategyTypes{earntypes.STRATEGY_TYPE_SAVINGS}, false, nil)
-	derivativeDenom := fmt.Sprintf("bkava-%s", valAddr)
-	suite.SetSavingsSupportedDenoms([]string{derivativeDenom})
-	return derivativeDenom
+	return fmt.Sprintf("bkava-%s", valAddr)
 }
 
 func (suite *msgServerTestSuite) setupDerivatives() (sdk.AccAddress, sdk.ValAddress, sdk.Coin) {
 	user, valAddr, delegation := suite.setupValidatorAndDelegation()
-	suite.setupEarnForDeposits(valAddr)
+	suite.setupEarnVault(valAddr)
 
 	return user, valAddr, suite.seedVault(user, valAddr, delegation)
 }
 
 func (suite *msgServerTestSuite) seedVault(user sdk.AccAddress, validator sdk.ValAddress, tokens sdkmath.Int) sdk.Coin {
 	coin := liquidtestutil.SeedDerivative(suite.T(), suite.App, suite.Ctx, user, validator, tokens)
-	suite.Require().NoError(suite.EarnKeeper.Deposit(suite.Ctx, user, coin, earntypes.STRATEGY_TYPE_SAVINGS))
+	earntestutil.SeedPosition(suite.T(), suite.App, suite.Ctx, user, coin)
 	return coin
 }

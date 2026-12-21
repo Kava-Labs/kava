@@ -13,7 +13,6 @@ type Keeper struct {
 	key           storetypes.StoreKey
 	cdc           codec.Codec
 	paramSubspace paramtypes.Subspace
-	hooks         types.EarnHooks
 	accountKeeper types.AccountKeeper
 	bankKeeper    types.BankKeeper
 	liquidKeeper  types.LiquidKeeper
@@ -53,18 +52,4 @@ func NewKeeper(
 		savingsKeeper: savingsKeeper,
 		distKeeper:    distKeeper,
 	}
-}
-
-// SetHooks adds hooks to the keeper.
-func (k *Keeper) SetHooks(sh types.EarnHooks) *Keeper {
-	if k.hooks != nil {
-		panic("cannot set earn hooks twice")
-	}
-	k.hooks = sh
-	return k
-}
-
-// ClearHooks clears the hooks on the keeper
-func (k *Keeper) ClearHooks() {
-	k.hooks = nil
 }

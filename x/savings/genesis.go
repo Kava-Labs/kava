@@ -15,8 +15,6 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, ak types.AccountKeeper, gs ty
 		panic(fmt.Sprintf("failed to validate %s genesis state: %s", types.ModuleName, err))
 	}
 
-	k.SetParams(ctx, gs.Params)
-
 	for _, deposit := range gs.Deposits {
 		k.SetDeposit(ctx, deposit)
 	}
@@ -30,7 +28,5 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, ak types.AccountKeeper, gs ty
 
 // ExportGenesis returns a GenesisState for a given context and keeper
 func ExportGenesis(ctx sdk.Context, k keeper.Keeper) types.GenesisState {
-	params := k.GetParams(ctx)
-	deposits := k.GetAllDeposits(ctx)
-	return types.NewGenesisState(params, deposits)
+	return types.NewGenesisState(k.GetAllDeposits(ctx))
 }

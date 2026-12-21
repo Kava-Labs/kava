@@ -76,6 +76,7 @@ func TestInternalTestnetStaking(t *testing.T) {
 	require.Equal(t, "317097.919837645865043125", pool.Params.StakingRewardsPerSecond.String())
 	require.Equal(t, community.DefaultStakingRewardsState(), pool.StakingRewardsState)
 
+	require.JSONEq(t, `{"deposits":[]}`, string(state["savings"]))
 	header, votes := initInternalTestnet(t, app, genesis)
 	// Both reserves come from the same 100 million KAVA testnet allocation.
 	ctx := app.NewContext(true, header)
@@ -88,6 +89,7 @@ func TestInternalTestnetStaking(t *testing.T) {
 		"/kava.liquid.v1beta1.MsgBurnDerivative",
 		"/kava.router.v1beta1.MsgWithdrawBurn",
 		"/kava.router.v1beta1.MsgWithdrawBurnUndelegate",
+		"/kava.earn.v1beta1.MsgWithdraw",
 	} {
 		require.NotNil(t, signing.EIP712AllowedMsgFromMsgType(url), url)
 	}

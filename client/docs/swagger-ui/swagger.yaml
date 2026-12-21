@@ -11751,53 +11751,6 @@ paths:
           type: boolean
       tags:
         - Savings
-  /kava/savings/v1beta1/params:
-    get:
-      summary: Params queries all parameters of the savings module.
-      operationId: SavingsParams
-      responses:
-        '200':
-          description: A successful response.
-          schema:
-            type: object
-            properties:
-              params:
-                type: object
-                properties:
-                  supported_denoms:
-                    type: array
-                    items:
-                      type: string
-                description: Params defines the parameters for the savings module.
-            description: >-
-              QueryParamsResponse defines the response type for querying
-              x/savings
-
-              parameters.
-        default:
-          description: An unexpected error response.
-          schema:
-            type: object
-            properties:
-              error:
-                type: string
-              code:
-                type: integer
-                format: int32
-              message:
-                type: string
-              details:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    type_url:
-                      type: string
-                    value:
-                      type: string
-                      format: byte
-      tags:
-        - Savings
   /kava/savings/v1beta1/total_supply:
     get:
       summary: >-
@@ -49286,14 +49239,6 @@ definitions:
     description: >-
       Deposit defines an amount of coins deposited into a savings module
       account.
-  kava.savings.v1beta1.Params:
-    type: object
-    properties:
-      supported_denoms:
-        type: array
-        items:
-          type: string
-    description: Params defines the parameters for the savings module.
   kava.savings.v1beta1.QueryDepositsResponse:
     type: object
     properties:
@@ -49353,20 +49298,6 @@ definitions:
     description: |-
       QueryDepositsResponse defines the response type for querying x/savings
       deposits.
-  kava.savings.v1beta1.QueryParamsResponse:
-    type: object
-    properties:
-      params:
-        type: object
-        properties:
-          supported_denoms:
-            type: array
-            items:
-              type: string
-        description: Params defines the parameters for the savings module.
-    description: |-
-      QueryParamsResponse defines the response type for querying x/savings
-      parameters.
   kava.savings.v1beta1.QueryTotalSupplyResponse:
     type: object
     properties:

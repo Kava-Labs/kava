@@ -65,8 +65,7 @@ func (suite *tallyHandlerSuite) TestVotePower_AllSourcesCounted() {
 
 	derivatives := suite.seedDerivative(user.GetAddress(), validator.GetOperator(), sdkmath.NewInt(500e6))
 
-	suite.allowBKavaEarnDeposits()
-	suite.earnDeposit(
+	suite.seedBKavaVault(
 		user.GetAddress(),
 		sdk.NewCoin(derivatives.Denom, sdkmath.NewInt(250e6)),
 	)
@@ -90,8 +89,7 @@ func (suite *tallyHandlerSuite) TestVotePower_UserOverridesValidator() {
 
 	derivatives := suite.seedDerivative(user.GetAddress(), validator.GetOperator(), sdkmath.NewInt(500e6))
 
-	suite.allowBKavaEarnDeposits()
-	suite.earnDeposit(
+	suite.seedBKavaVault(
 		user.GetAddress(),
 		sdk.NewCoin(derivatives.Denom, sdkmath.NewInt(250e6)),
 	)
@@ -270,7 +268,7 @@ func (suite *tallyHandlerSuite) newBondCoin(amount sdkmath.Int) sdk.Coin {
 	return suite.staking.newBondCoin(suite.ctx, amount)
 }
 
-func (suite *tallyHandlerSuite) allowBKavaEarnDeposits() {
+func (suite *tallyHandlerSuite) seedBKavaVault(owner sdk.AccAddress, derivative sdk.Coin) {
 	ek := suite.app.GetEarnKeeper()
 	earnParams := ek.GetParams(suite.ctx)
 
@@ -284,17 +282,7 @@ func (suite *tallyHandlerSuite) allowBKavaEarnDeposits() {
 	earnParams.AllowedVaults = append(earnParams.AllowedVaults, vault)
 	ek.SetParams(suite.ctx, earnParams)
 
-	sk := suite.app.GetSavingsKeeper()
-	savingsParams := sk.GetParams(suite.ctx)
-	savingsParams.SupportedDenoms = append(savingsParams.SupportedDenoms, liquidtypes.DefaultDerivativeDenom)
-	sk.SetParams(suite.ctx, savingsParams)
-}
-
-func (suite *tallyHandlerSuite) earnDeposit(owner sdk.AccAddress, derivative sdk.Coin) {
-	ek := suite.app.GetEarnKeeper()
-
-	err := ek.Deposit(suite.ctx, owner, derivative, earntypes.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	seedEarnVaults(suite.T(), &suite.app.App, suite.ctx, owner, sdk.NewCoins(derivative), nil)
 }
 
 func (suite *tallyHandlerSuite) seedDerivative(

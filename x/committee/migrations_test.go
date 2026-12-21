@@ -16,13 +16,16 @@ import (
 	"github.com/kava-labs/kava/app"
 	"github.com/kava-labs/kava/x/committee"
 	"github.com/kava-labs/kava/x/committee/types"
+	earn "github.com/kava-labs/kava/x/earn/types"
 	incentive "github.com/kava-labs/kava/x/incentive/types"
 	kavadist "github.com/kava-labs/kava/x/kavadist/types"
+	savings "github.com/kava-labs/kava/x/savings/types"
 )
 
 func TestRetiredParamsPermissions(t *testing.T) {
 	t.Run("kavadist", func(t *testing.T) { testRetiredParamsPermissions(t, kavadist.ModuleName, "Active") })
 	t.Run("incentive", func(t *testing.T) { testRetiredParamsPermissions(t, incentive.ModuleName, "ClaimEnd") })
+	t.Run("savings", func(t *testing.T) { testRetiredParamsPermissions(t, savings.ModuleName, "SupportedDenoms") })
 }
 
 func testRetiredParamsPermissions(t *testing.T, subspace, key string) {
@@ -73,6 +76,7 @@ func testRetiredParamsPermissions(t *testing.T, subspace, key string) {
 func TestCommitteeParamMigrations(t *testing.T) {
 	t.Run("from v1", func(t *testing.T) { testCommitteeParamMigrations(t, 1) })
 	t.Run("from v2", func(t *testing.T) { testCommitteeParamMigrations(t, 2) })
+	t.Run("from v3", func(t *testing.T) { testCommitteeParamMigrations(t, 3) })
 }
 
 func testCommitteeParamMigrations(t *testing.T, from uint64) {
@@ -80,14 +84,20 @@ func testCommitteeParamMigrations(t *testing.T, from uint64) {
 	ctx := a.NewContext(true, tmproto.Header{Time: testTime})
 	k := a.GetCommitteeKeeper()
 	member := sdk.AccAddress("a committee member!!")
-	retired := types.AllowedParamsChange{Subspace: incentive.ModuleName, Key: "ClaimEnd"}
+	retired := types.AllowedParamsChange{Subspace: savings.ModuleName, Key: "SupportedDenoms"}
+	keepEarn := types.AllowedParamsChange{Subspace: earn.ModuleName, Key: "AllowedVaults"}
 	// An independent parameter with a similar subspace name must still work.
-	live := types.AllowedParamsChange{Subspace: "incentives", Key: "Enabled"}
+	live := types.AllowedParamsChange{Subspace: "savings2", Key: "Enabled"}
 	space := a.GetParamsKeeper().Subspace(live.Subspace).WithKeyTable(paramtypes.NewKeyTable(
 		paramtypes.NewParamSetPair([]byte(live.Key), false, func(any) error { return nil }),
 	))
 	other := types.AllowedParamsChange{Subspace: "hard", Key: "Markets", SingleSubparamAllowedAttrs: []string{"active"}}
-	rules := types.AllowedParamsChanges{retired, other, retired, live, {Subspace: incentive.ModuleName, Key: "Unknown"}}
+	rules := types.AllowedParamsChanges{
+		retired, other, retired, live, keepEarn, {Subspace: savings.ModuleName, Key: "Unknown"},
+	}
+	if from < 3 {
+		rules = append(rules, types.AllowedParamsChange{Subspace: incentive.ModuleName, Key: "ClaimEnd"})
+	}
 	if from == 1 {
 		rules = append(rules, types.AllowedParamsChange{Subspace: kavadist.ModuleName, Key: "Active"})
 	}
@@ -103,7 +113,7 @@ func testCommitteeParamMigrations(t *testing.T, from uint64) {
 	// A passing proposal was already queued when the upgrade started.
 	enable := proposal.NewParamChange(live.Subspace, live.Key, "true")
 	mixed := proposal.NewParameterChangeProposal("Update", "Update both subspaces", []proposal.ParamChange{
-		enable, proposal.NewParamChange(retired.Subspace, retired.Key, `"2030-01-01T00:00:00Z"`),
+		enable, proposal.NewParamChange(retired.Subspace, retired.Key, `["ukava"]`),
 	})
 	k.SetNextProposalID(ctx, 2)
 	k.SetProposal(ctx, types.MustNewProposal(mixed, 1, com.ID, testTime.Add(time.Hour)))
@@ -111,7 +121,7 @@ func testCommitteeParamMigrations(t *testing.T, from uint64) {
 
 	assertCommitteeMigrations(t, a, ctx, from, []types.Permission{
 		&types.TextPermission{},
-		&types.ParamsChangePermission{AllowedParamsChanges: types.AllowedParamsChanges{other, live}},
+		&types.ParamsChangePermission{AllowedParamsChanges: types.AllowedParamsChanges{other, live, keepEarn}},
 		&types.SoftwareUpgradePermission{},
 	})
 
@@ -146,7 +156,7 @@ func assertCommitteeMigrations(t *testing.T, a app.TestApp, ctx sdk.Context, fro
 	manager.RegisterServices(cfg)
 	versions, err := manager.RunMigrations(ctx, cfg, module.VersionMap{types.ModuleName: from})
 	require.NoError(t, err)
-	require.Equal(t, module.VersionMap{types.ModuleName: 3}, versions)
+	require.Equal(t, module.VersionMap{types.ModuleName: 4}, versions)
 
 	gs := committee.ExportGenesis(ctx, k)
 	require.NoError(t, gs.Validate())

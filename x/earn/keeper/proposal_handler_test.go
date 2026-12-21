@@ -8,6 +8,7 @@ import (
 	"github.com/kava-labs/kava/x/earn/keeper"
 	"github.com/kava-labs/kava/x/earn/testutil"
 	"github.com/kava-labs/kava/x/earn/types"
+	kavadist "github.com/kava-labs/kava/x/kavadist/types"
 	"github.com/stretchr/testify/suite"
 )
 
@@ -24,55 +25,27 @@ func TestProposalTestSuite(t *testing.T) {
 	suite.Run(t, new(proposalTestSuite))
 }
 
-func (suite *proposalTestSuite) TestCommunityDepositProposal() {
-	distKeeper := suite.App.GetDistrKeeper()
-	ctx := suite.Ctx
-	macc := distKeeper.GetDistributionAccount(ctx)
-	fundAmount := sdk.NewCoins(sdk.NewInt64Coin("ukava", 100000000))
-	depositAmount := sdk.NewCoin("ukava", sdkmath.NewInt(10000000))
-	suite.Require().NoError(suite.App.FundModuleAccount(ctx, macc.GetName(), fundAmount))
-	feePool := distKeeper.GetFeePool(ctx)
-	feePool.CommunityPool = sdk.NewDecCoinsFromCoins(fundAmount...)
-	distKeeper.SetFeePool(ctx, feePool)
-	suite.CreateVault("ukava", types.StrategyTypes{types.STRATEGY_TYPE_SAVINGS}, false, nil)
-	prop := types.NewCommunityPoolDepositProposal("test title",
-		"desc", depositAmount)
-	err := keeper.HandleCommunityPoolDepositProposal(ctx, suite.Keeper, prop)
-	suite.Require().NoError(err)
-
-	balance := suite.BankKeeper.GetAllBalances(ctx, macc.GetAddress())
-	suite.Require().Equal(fundAmount.Sub(depositAmount), balance)
-	feePool = distKeeper.GetFeePool(ctx)
-	communityPoolBalance, change := feePool.CommunityPool.TruncateDecimal()
-	suite.Require().Equal(fundAmount.Sub(depositAmount), communityPoolBalance)
-	suite.Require().True(change.Empty())
-}
-
 func (suite *proposalTestSuite) TestCommunityWithdrawProposal() {
 	distKeeper := suite.App.GetDistrKeeper()
 	ctx := suite.Ctx
 	macc := distKeeper.GetDistributionAccount(ctx)
 	fundAmount := sdk.NewCoins(sdk.NewInt64Coin("ukava", 100000000))
 	depositAmount := sdk.NewCoin("ukava", sdkmath.NewInt(10000000))
-	suite.Require().NoError(suite.App.FundModuleAccount(ctx, macc.GetName(), fundAmount))
+	remaining := fundAmount.Sub(depositAmount)
+	suite.Require().NoError(suite.App.FundModuleAccount(ctx, macc.GetName(), remaining))
 	feePool := distKeeper.GetFeePool(ctx)
-	feePool.CommunityPool = sdk.NewDecCoinsFromCoins(fundAmount...)
+	feePool.CommunityPool = sdk.NewDecCoinsFromCoins(remaining...)
 	distKeeper.SetFeePool(ctx, feePool)
-	// TODO update to STRATEGY_TYPE_SAVINGS once implemented
 	suite.CreateVault("ukava", types.StrategyTypes{types.STRATEGY_TYPE_SAVINGS}, false, nil)
-	deposit := types.NewCommunityPoolDepositProposal("test title",
-		"desc", depositAmount)
-	err := keeper.HandleCommunityPoolDepositProposal(ctx, suite.Keeper, deposit)
-	suite.Require().NoError(err)
-
-	balance := suite.BankKeeper.GetAllBalances(ctx, macc.GetAddress())
-	suite.Require().Equal(fundAmount.Sub(depositAmount), balance)
+	fund := suite.AccountKeeper.GetModuleAccount(ctx, kavadist.FundModuleAccount)
+	suite.Require().NoError(suite.App.FundModuleAccount(ctx, fund.GetName(), sdk.NewCoins(depositAmount)))
+	suite.SeedPosition(fund.GetAddress(), depositAmount)
 
 	withdraw := types.NewCommunityPoolWithdrawProposal("test title",
 		"desc", depositAmount)
-	err = keeper.HandleCommunityPoolWithdrawProposal(ctx, suite.Keeper, withdraw)
+	err := keeper.HandleCommunityPoolWithdrawProposal(ctx, suite.Keeper, withdraw)
 	suite.Require().NoError(err)
-	balance = suite.BankKeeper.GetAllBalances(ctx, macc.GetAddress())
+	balance := suite.BankKeeper.GetAllBalances(ctx, macc.GetAddress())
 	suite.Require().Equal(fundAmount, balance)
 	feePool = distKeeper.GetFeePool(ctx)
 	communityPoolBalance, change := feePool.CommunityPool.TruncateDecimal()

@@ -8,9 +8,11 @@ import (
 	"github.com/cosmos/cosmos-sdk/types/module"
 	evmtypes "github.com/evmos/ethermint/x/evm/types"
 
+	earn "github.com/kava-labs/kava/x/earn/types"
 	incentive "github.com/kava-labs/kava/x/incentive/types"
 	liquid "github.com/kava-labs/kava/x/liquid/types"
 	router "github.com/kava-labs/kava/x/router/types"
+	savings "github.com/kava-labs/kava/x/savings/types"
 )
 
 // runV029Upgrade is shared by the rehearsal and the eventual release handler.
@@ -29,6 +31,8 @@ func (app *App) runV029Upgrade(ctx sdk.Context, from module.VersionMap) (module.
 		sdk.MsgTypeURL(&liquid.MsgMintDerivative{}),
 		sdk.MsgTypeURL(&router.MsgMintDeposit{}),
 		sdk.MsgTypeURL(&router.MsgDelegateMintDeposit{}),
+		sdk.MsgTypeURL(&earn.MsgDeposit{}),
+		sdk.MsgTypeURL(&savings.MsgDeposit{}),
 	)
 	params.EIP712AllowedMsgs = slices.DeleteFunc(params.EIP712AllowedMsgs, func(msg evmtypes.EIP712AllowedMsg) bool {
 		return slices.Contains(retired, msg.MsgTypeUrl)

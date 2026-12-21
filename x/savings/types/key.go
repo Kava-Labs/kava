@@ -10,9 +10,6 @@ const (
 	// RouterKey Top level router key
 	RouterKey = ModuleName
 
-	// DefaultParamspace default namestore
-	DefaultParamspace = ModuleName
-
 	// ModuleAccountName is the module account's name
 	ModuleAccountName = ModuleName
 )

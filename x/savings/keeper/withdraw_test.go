@@ -26,7 +26,6 @@ func (suite *KeeperTestSuite) TestWithdraw() {
 	bkavaDenom := fmt.Sprintf("bkava-%s", valAddr.String())
 
 	type args struct {
-		allowedDenoms             []string
 		depositor                 sdk.AccAddress
 		initialDepositorBalance   sdk.Coins
 		depositAmount             sdk.Coins
@@ -49,7 +48,6 @@ func (suite *KeeperTestSuite) TestWithdraw() {
 		{
 			"valid: partial withdraw",
 			args{
-				allowedDenoms:             []string{"bnb", "btcb", "ukava"},
 				depositor:                 sdk.AccAddress(crypto.AddressHash([]byte("test"))),
 				initialDepositorBalance:   sdk.NewCoins(sdk.NewCoin("bnb", sdkmath.NewInt(1000)), sdk.NewCoin("btcb", sdkmath.NewInt(1000))),
 				depositAmount:             sdk.NewCoins(sdk.NewCoin("bnb", sdkmath.NewInt(200))),
@@ -67,7 +65,6 @@ func (suite *KeeperTestSuite) TestWithdraw() {
 		{
 			"valid: partial bkava",
 			args{
-				allowedDenoms:             []string{"bnb", "btcb", "ukava", "bkava"},
 				depositor:                 sdk.AccAddress(crypto.AddressHash([]byte("test"))),
 				initialDepositorBalance:   sdk.NewCoins(sdk.NewCoin(bkavaDenom, sdkmath.NewInt(1000)), sdk.NewCoin("btcb", sdkmath.NewInt(1000))),
 				depositAmount:             sdk.NewCoins(sdk.NewCoin(bkavaDenom, sdkmath.NewInt(200))),
@@ -85,7 +82,6 @@ func (suite *KeeperTestSuite) TestWithdraw() {
 		{
 			"valid: full withdraw",
 			args{
-				allowedDenoms:             []string{"bnb", "btcb", "ukava"},
 				initialDepositorBalance:   sdk.NewCoins(sdk.NewCoin("bnb", sdkmath.NewInt(1000)), sdk.NewCoin("btcb", sdkmath.NewInt(1000))),
 				depositor:                 sdk.AccAddress(crypto.AddressHash([]byte("test"))),
 				depositAmount:             sdk.NewCoins(sdk.NewCoin("bnb", sdkmath.NewInt(200))),
@@ -103,7 +99,6 @@ func (suite *KeeperTestSuite) TestWithdraw() {
 		{
 			"valid: withdraw exceeds deposit but is adjusted to match max deposit",
 			args{
-				allowedDenoms:             []string{"bnb", "btcb", "ukava"},
 				initialDepositorBalance:   sdk.NewCoins(sdk.NewCoin("bnb", sdkmath.NewInt(1000)), sdk.NewCoin("btcb", sdkmath.NewInt(1000))),
 				depositor:                 sdk.AccAddress(crypto.AddressHash([]byte("test"))),
 				depositAmount:             sdk.NewCoins(sdk.NewCoin("bnb", sdkmath.NewInt(200))),
@@ -121,7 +116,6 @@ func (suite *KeeperTestSuite) TestWithdraw() {
 		{
 			"invalid: withdraw non-supplied coin type",
 			args{
-				allowedDenoms:             []string{"bnb", "btcb", "ukava"},
 				depositor:                 sdk.AccAddress(crypto.AddressHash([]byte("test"))),
 				initialDepositorBalance:   sdk.NewCoins(sdk.NewCoin("bnb", sdkmath.NewInt(1000)), sdk.NewCoin("btcb", sdkmath.NewInt(1000))),
 				depositAmount:             sdk.NewCoins(sdk.NewCoin("bnb", sdkmath.NewInt(200))),
@@ -147,16 +141,10 @@ func (suite *KeeperTestSuite) TestWithdraw() {
 				[]sdk.Coins{tc.args.initialDepositorBalance},
 				[]sdk.AccAddress{tc.args.depositor},
 			)
-			savingsGS := types.NewGenesisState(
-				types.NewParams(tc.args.allowedDenoms),
-				types.Deposits{},
-			)
-
 			stakingParams := stakingtypes.DefaultParams()
 			stakingParams.BondDenom = "ukava"
 
 			tApp.InitializeFromGenesisStates(authGS,
-				app.GenesisState{types.ModuleName: tApp.AppCodec().MustMarshalJSON(&savingsGS)},
 				app.GenesisState{stakingtypes.ModuleName: tApp.AppCodec().MustMarshalJSON(stakingtypes.NewGenesisState(stakingParams, nil, nil))},
 			)
 			keeper := tApp.GetSavingsKeeper()
@@ -173,9 +161,12 @@ func (suite *KeeperTestSuite) TestWithdraw() {
 			suite.CreateDelegation(valAddr, delegator, initialBalance)
 			staking.EndBlocker(suite.ctx, suite.app.GetStakingKeeper())
 
-			err := suite.keeper.Deposit(suite.ctx, tc.args.depositor, tc.args.depositAmount)
+			err := bankKeeper.SendCoinsFromAccountToModule(
+				ctx, tc.args.depositor, types.ModuleAccountName, tc.args.depositAmount,
+			)
 			suite.Require().NoError(err)
 
+			suite.keeper.SetDeposit(ctx, types.NewDeposit(tc.args.depositor, tc.args.depositAmount))
 			err = suite.keeper.Withdraw(suite.ctx, tc.args.depositor, tc.args.withdrawAmount)
 			if tc.errArgs.expectPass {
 				suite.Require().NoError(err)

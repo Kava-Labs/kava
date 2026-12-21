@@ -74,6 +74,7 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 	}
 	before, err := app.CreateQueryContext(plan.Height-1, false)
 	require.NoError(t, err)
+	checkVaults := expectVaultsUnchanged(t, app, before)
 	wantCustody, err := readBKAVACustody(app, before)
 	require.NoError(t, err)
 	for i := first; i <= last; i++ {
@@ -86,6 +87,7 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 		commitReplayBlock(t, app, home, block, &s)
 		ctx = app.NewContext(true, req.Header)
 		checkRewards(ctx, events)
+		checkVaults(ctx)
 		custody, err := readBKAVACustody(app, ctx)
 		require.NoError(t, err)
 		require.Equal(t, wantCustody, custody, "bKAVA custody at %d", req.Header.Height)

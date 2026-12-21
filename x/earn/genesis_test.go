@@ -38,7 +38,7 @@ func (suite *genesisTestSuite) Test_InitGenesis_ValidationPanic() {
 	)
 
 	suite.Panics(func() {
-		earn.InitGenesis(suite.Ctx, suite.Keeper, suite.AccountKeeper, invalidState)
+		earn.InitGenesis(suite.Ctx, suite.Keeper, invalidState)
 	}, "expected init genesis to panic with invalid state")
 }
 
@@ -92,7 +92,7 @@ func (suite *genesisTestSuite) Test_InitAndExportGenesis() {
 		},
 	)
 
-	earn.InitGenesis(suite.Ctx, suite.Keeper, suite.AccountKeeper, state)
+	earn.InitGenesis(suite.Ctx, suite.Keeper, state)
 	suite.Equal(state.Params, suite.Keeper.GetParams(suite.Ctx))
 
 	vaultRecord1, _ := suite.Keeper.GetVaultRecord(suite.Ctx, "ukava")

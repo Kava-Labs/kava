@@ -6,8 +6,5 @@ import (
 	"github.com/kava-labs/kava/x/earn/client/cli"
 )
 
-// community-pool deposit/withdraw proposal handlers
-var (
-	DepositProposalHandler  = govclient.NewProposalHandler(cli.GetCmdSubmitCommunityPoolDepositProposal)
-	WithdrawProposalHandler = govclient.NewProposalHandler(cli.GetCmdSubmitCommunityPoolWithdrawProposal)
-)
+// WithdrawProposalHandler submits a community pool withdrawal from Earn.
+var WithdrawProposalHandler = govclient.NewProposalHandler(cli.GetCmdSubmitCommunityPoolWithdrawProposal)

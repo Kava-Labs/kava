@@ -13,7 +13,6 @@ import (
 func InitGenesis(
 	ctx sdk.Context,
 	k keeper.Keeper,
-	ak types.AccountKeeper,
 	gs types.GenesisState,
 ) {
 	if err := gs.Validate(); err != nil {

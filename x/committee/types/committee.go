@@ -13,6 +13,7 @@ import (
 
 	incentive "github.com/kava-labs/kava/x/incentive/types"
 	kavadist "github.com/kava-labs/kava/x/kavadist/types"
+	savings "github.com/kava-labs/kava/x/savings/types"
 )
 
 const MaxCommitteeDescriptionLength int = 512
@@ -218,7 +219,8 @@ func (c BaseCommittee) Validate() error {
 		}
 		if change, ok := p.(*ParamsChangePermission); ok {
 			for _, rule := range change.AllowedParamsChanges {
-				if rule.Subspace == kavadist.ModuleName || rule.Subspace == incentive.ModuleName {
+				switch rule.Subspace {
+				case kavadist.ModuleName, incentive.ModuleName, savings.ModuleName:
 					return fmt.Errorf("%s parameters are retired", rule.Subspace)
 				}
 			}

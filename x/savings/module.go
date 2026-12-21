@@ -3,6 +3,7 @@ package savings
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/grpc-ecosystem/grpc-gateway/runtime"
 	"github.com/spf13/cobra"
@@ -10,16 +11,20 @@ import (
 	"github.com/cosmos/cosmos-sdk/client"
 	"github.com/cosmos/cosmos-sdk/codec"
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
+	storetypes "github.com/cosmos/cosmos-sdk/store/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
-	authkeeper "github.com/cosmos/cosmos-sdk/x/auth/keeper"
 
 	abci "github.com/cometbft/cometbft/abci/types"
 
+	"github.com/kava-labs/kava/x/internal/msgservice"
 	"github.com/kava-labs/kava/x/savings/client/cli"
 	"github.com/kava-labs/kava/x/savings/keeper"
 	"github.com/kava-labs/kava/x/savings/types"
 )
+
+// ConsensusVersion 2 retires the Savings deposit allowlist.
+const ConsensusVersion = 2
 
 var (
 	_ module.AppModule      = AppModule{}
@@ -84,17 +89,17 @@ type AppModule struct {
 	AppModuleBasic
 
 	keeper        keeper.Keeper
-	accountKeeper authkeeper.AccountKeeper
-	bankKeeper    types.BankKeeper
+	accountKeeper types.AccountKeeper
+	paramsKey     storetypes.StoreKey
 }
 
 // NewAppModule creates a new AppModule object
-func NewAppModule(keeper keeper.Keeper, accountKeeper authkeeper.AccountKeeper, bankKeeper types.BankKeeper) AppModule {
+func NewAppModule(keeper keeper.Keeper, accountKeeper types.AccountKeeper, paramsKey storetypes.StoreKey) AppModule {
 	return AppModule{
 		AppModuleBasic: AppModuleBasic{},
 		keeper:         keeper,
 		accountKeeper:  accountKeeper,
-		bankKeeper:     bankKeeper,
+		paramsKey:      paramsKey,
 	}
 }
 
@@ -110,19 +115,28 @@ func (am AppModule) RegisterInvariants(ir sdk.InvariantRegistry) {
 
 // ConsensusVersion implements AppModule/ConsensusVersion.
 func (AppModule) ConsensusVersion() uint64 {
-	return 1
+	return ConsensusVersion
 }
 
 // RegisterServices registers module services.
 func (am AppModule) RegisterServices(cfg module.Configurator) {
-	types.RegisterMsgServer(cfg.MsgServer(), keeper.NewMsgServerImpl(am.keeper))
+	exits := msgservice.Only(types.Msg_serviceDesc, "Withdraw")
+	cfg.MsgServer().RegisterService(exits, keeper.NewMsgServerImpl(am.keeper))
 	types.RegisterQueryServer(cfg.QueryServer(), keeper.NewQueryServerImpl(am.keeper))
+	if err := cfg.RegisterMigration(types.ModuleName, 1, am.migrate1to2); err != nil {
+		panic(fmt.Errorf("register savings migration 1 to 2: %w", err))
+	}
+}
+
+// The only v1 parameter lived in x/params. Deposits stay in the Savings store.
+func (am AppModule) migrate1to2(ctx sdk.Context) error {
+	ctx.KVStore(am.paramsKey).Delete([]byte(types.ModuleName + "/SupportedDenoms"))
+	return nil
 }
 
 // InitGenesis module init-genesis
 func (am AppModule) InitGenesis(ctx sdk.Context, cdc codec.JSONCodec, gs json.RawMessage) []abci.ValidatorUpdate {
 	var genState types.GenesisState
-	// Initialize global index to index in genesis state
 	cdc.MustUnmarshalJSON(gs, &genState)
 
 	InitGenesis(ctx, am.keeper, am.accountKeeper, genState)

@@ -16,7 +16,6 @@ import (
 	hardtypes "github.com/kava-labs/kava/x/hard/types"
 	pricefeedtypes "github.com/kava-labs/kava/x/pricefeed/types"
 	savingskeeper "github.com/kava-labs/kava/x/savings/keeper"
-	savingstypes "github.com/kava-labs/kava/x/savings/types"
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
@@ -152,20 +151,6 @@ func (suite *Suite) SetupTest() {
 		hardtypes.DefaultTotalReserves,
 	)
 
-	savingsGS := savingstypes.NewGenesisState(
-		savingstypes.NewParams(
-			[]string{
-				"ukava",
-				"busd",
-				"usdx",
-				TestBkavaDenoms[0],
-				TestBkavaDenoms[1],
-				TestBkavaDenoms[2],
-			},
-		),
-		nil,
-	)
-
 	stakingParams := stakingtypes.DefaultParams()
 	stakingParams.BondDenom = "ukava"
 
@@ -179,7 +164,6 @@ func (suite *Suite) SetupTest() {
 		app.GenesisState{
 			pricefeedtypes.ModuleName: tApp.AppCodec().MustMarshalJSON(&pricefeedGS),
 			hardtypes.ModuleName:      tApp.AppCodec().MustMarshalJSON(&hardGS),
-			savingstypes.ModuleName:   tApp.AppCodec().MustMarshalJSON(&savingsGS),
 			stakingtypes.ModuleName:   tApp.AppCodec().MustMarshalJSON(&stakingGs),
 		},
 	)

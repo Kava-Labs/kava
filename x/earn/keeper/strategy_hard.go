@@ -36,12 +36,6 @@ func (s *HardStrategy) GetEstimatedTotalAssets(ctx sdk.Context, denom string) (s
 	return sdk.NewCoin(denom, sdk.ZeroInt()), nil
 }
 
-// Deposit deposits the specified amount of coins into hard.
-func (s *HardStrategy) Deposit(ctx sdk.Context, amount sdk.Coin) error {
-	macc := s.accountKeeper.GetModuleAccount(ctx, types.ModuleName)
-	return s.hardKeeper.Deposit(ctx, macc.GetAddress(), sdk.NewCoins(amount))
-}
-
 // Withdraw withdraws the specified amount of coins from hard.
 func (s *HardStrategy) Withdraw(ctx sdk.Context, amount sdk.Coin) error {
 	macc := s.accountKeeper.GetModuleAccount(ctx, types.ModuleName)

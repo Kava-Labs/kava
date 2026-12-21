@@ -7,17 +7,20 @@ import (
 	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	"github.com/cosmos/cosmos-sdk/x/authz"
 	upgrade "github.com/cosmos/cosmos-sdk/x/upgrade/types"
 	"github.com/stretchr/testify/require"
 
+	earn "github.com/kava-labs/kava/x/earn/types"
 	liquid "github.com/kava-labs/kava/x/liquid/types"
 	router "github.com/kava-labs/kava/x/router/types"
+	savings "github.com/kava-labs/kava/x/savings/types"
 )
 
-// Start with live positions and a legacy mint grant. After the migration and
-// a restart, use new grants for each of the three remaining exit routes.
+// Legacy grants and positions survive the upgrade. Only withdrawals, burns
+// and undelegations can execute after restarting.
 func TestV029LiquidUpgrade(t *testing.T) {
 	genesis := internalTestnetGenesis(t)
 	config := MakeEncodingConfig()
@@ -26,7 +29,7 @@ func TestV029LiquidUpgrade(t *testing.T) {
 	var votes []abci.VoteInfo
 	var f bkavaFixture
 	initial := bkavaPosition{wallet: 6, savings: 4, earn: 10}
-	mint := authz.NewGenericAuthorization(sdk.MsgTypeURL(&liquid.MsgMintDerivative{}))
+	var entries []sdk.Msg
 	commit := func(app *App) {
 		app.EndBlock(abci.RequestEndBlock{Height: header.Height})
 		app.Commit()
@@ -37,13 +40,19 @@ func TestV029LiquidUpgrade(t *testing.T) {
 		ctx := nextProtocolBlock(t, app, &header, votes)
 		f = seedBKAVA(t, app, ctx, config.TxConfig)
 		f.check(t, app, ctx, initial)
-		require.NoError(t, app.authzKeeper.SaveGrant(ctx, f.bob, f.alice.addr, mint, nil))
+		mint := liquid.NewMsgMintDerivative(f.alice.addr, f.alice.validator, ukava(1))
+		save := savings.NewMsgDeposit(f.alice.addr, sdk.NewCoins(f.coin(1)))
+		entries = []sdk.Msg{&mint, &save, earn.NewMsgDeposit(f.alice.addr.String(), f.coin(1), earn.STRATEGY_TYPE_SAVINGS)}
+		for _, entry := range entries {
+			grant := authz.NewGenericAuthorization(sdk.MsgTypeURL(entry))
+			require.NoError(t, app.authzKeeper.SaveGrant(ctx, f.bob, f.alice.addr, grant, nil))
+		}
 		acc := app.accountKeeper.GetModuleAccount(ctx, liquid.ModuleAccountName).(*authtypes.ModuleAccount)
 		acc.Permissions = []string{authtypes.Minter, authtypes.Burner}
 		app.accountKeeper.SetModuleAccount(ctx, acc)
 		start := app.distrKeeper.GetDelegatorStartingInfo(ctx, f.alice.validator, acc.GetAddress())
 		versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
-		versions[liquid.ModuleName], versions[router.ModuleName] = 1, 1
+		versions[liquid.ModuleName], versions[router.ModuleName], versions[savings.ModuleName] = 1, 1, 1
 		app.upgradeKeeper.SetModuleVersionMap(ctx, versions)
 		require.NoError(t, app.upgradeKeeper.ScheduleUpgrade(ctx, upgrade.Plan{Name: t.Name(), Height: header.Height + 1}))
 		commit(app)
@@ -66,18 +75,28 @@ func TestV029LiquidUpgrade(t *testing.T) {
 		require.Equal(t, uint64(2), versions[liquid.ModuleName])
 		require.Equal(t, uint64(2), versions[router.ModuleName])
 		require.NoError(t, app.liquidKeeper.ValidateModuleAccount(ctx))
-		grant, _ := app.authzKeeper.GetAuthorization(ctx, f.bob, f.alice.addr, mint.MsgTypeURL())
-		require.Equal(t, mint, grant)
-		f.check(t, app, ctx, initial)
-
 		alice := f.alice
 		bob := protocolUser{
 			key: secp256k1.GenPrivKeyFromSecret([]byte("Bob")), addr: f.bob,
 			txConfig: config.TxConfig, fee: alice.fee,
 		}
+		// Even a funded holder with an old grant cannot top up a position.
+		for _, entry := range entries {
+			url := sdk.MsgTypeURL(entry)
+			grant, _ := app.authzKeeper.GetAuthorization(ctx, f.bob, alice.addr, url)
+			require.Equal(t, authz.NewGenericAuthorization(url), grant)
+			exec := authz.NewMsgExec(f.bob, []sdk.Msg{entry})
+			require.Equal(t, sdkerrors.ErrNotSupported.ABCICode(), alice.tryDeliver(t, app, ctx, entry).Code)
+			require.Equal(t, sdkerrors.ErrNotSupported.ABCICode(), bob.tryDeliver(t, app, ctx, &exec).Code)
+		}
+		f.check(t, app, ctx, initial)
+
 		burn := liquid.NewMsgBurnDerivative(alice.addr, alice.validator, f.coin(1))
+		withdraw := savings.NewMsgWithdraw(alice.addr, sdk.NewCoins(f.coin(1)))
 		for _, msg := range []sdk.Msg{
 			&burn,
+			&withdraw,
+			earn.NewMsgWithdraw(alice.addr.String(), f.coin(1), earn.STRATEGY_TYPE_SAVINGS),
 			router.NewMsgWithdrawBurn(alice.addr, alice.validator, ukava(2_000_000)),
 			router.NewMsgWithdrawBurnUndelegate(alice.addr, alice.validator, ukava(3_000_000)),
 		} {
@@ -88,7 +107,7 @@ func TestV029LiquidUpgrade(t *testing.T) {
 			bob.deliver(t, app, ctx, &exec)
 		}
 		commit(app)
-		after := bkavaPosition{wallet: 5, savings: 4, earn: 5, delegated: 3, unbonding: 3}
+		after := bkavaPosition{wallet: 7, savings: 3, earn: 4, delegated: 3, unbonding: 3}
 		f.check(t, app, app.NewContext(true, header), after)
 	})
 }

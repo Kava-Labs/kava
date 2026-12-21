@@ -16,6 +16,11 @@ import (
 	"github.com/kava-labs/kava/x/savings/types"
 )
 
+const (
+	bkavaDenom  = "bkava"
+	bkavaPrefix = bkavaDenom + "-"
+)
+
 type queryServer struct {
 	keeper Keeper
 }
@@ -26,18 +31,6 @@ func NewQueryServerImpl(k Keeper) types.QueryServer {
 }
 
 var _ types.QueryServer = queryServer{}
-
-// Params implements the gRPC service handler for querying x/savings parameters.
-func (s queryServer) Params(c context.Context, req *types.QueryParamsRequest) (*types.QueryParamsResponse, error) {
-	if req == nil {
-		return nil, status.Errorf(codes.InvalidArgument, "empty request")
-	}
-
-	sdkCtx := sdk.UnwrapSDKContext(c)
-	params := s.keeper.GetParams(sdkCtx)
-
-	return &types.QueryParamsResponse{Params: params}, nil
-}
 
 func (s queryServer) Deposits(ctx context.Context, req *types.QueryDepositsRequest) (*types.QueryDepositsResponse, error) {
 	if req == nil {
