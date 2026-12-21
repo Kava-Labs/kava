@@ -25,6 +25,7 @@ import (
 	incentive "github.com/kava-labs/kava/x/incentive/types"
 	kavadist "github.com/kava-labs/kava/x/kavadist/types"
 	liquid "github.com/kava-labs/kava/x/liquid/types"
+	savings "github.com/kava-labs/kava/x/savings/types"
 )
 
 func retiredSigningURLs() []string {
@@ -32,6 +33,8 @@ func retiredSigningURLs() []string {
 		"/kava.liquid.v1beta1.MsgMintDerivative",
 		"/kava.router.v1beta1.MsgMintDeposit",
 		"/kava.router.v1beta1.MsgDelegateMintDeposit",
+		"/kava.earn.v1beta1.MsgDeposit",
+		"/kava.savings.v1beta1.MsgDeposit",
 	)
 }
 
@@ -96,6 +99,7 @@ func expectRewardBlock(t *testing.T, app *App, before sdk.Context) func(sdk.Cont
 		require.Equal(t, wantMint, app.mintKeeper.GetParams(ctx))
 		requireRetiredKavaDist(t, app, ctx)
 		requireRetiredIncentive(t, app, ctx)
+		requireRetiredSubspace(t, app, ctx, savings.ModuleName)
 		require.Equal(t, wantLiquid, app.accountKeeper.GetAccount(ctx, backer))
 		require.Equal(t, wantEVM, app.evmKeeper.GetParams(ctx))
 
@@ -146,11 +150,13 @@ func requireRetiredKavaDist(t *testing.T, app *App, ctx sdk.Context) {
 	acc := app.accountKeeper.GetAccount(ctx, addr).(authtypes.ModuleAccountI)
 	require.False(t, acc.HasPermission(authtypes.Minter))
 	requireRetiredSubspace(t, app, ctx, kavadist.ModuleName)
+	requireNoKeys(t, app, ctx, kavadist.StoreKey, nil)
 }
 
 func requireRetiredIncentive(t *testing.T, app *App, ctx sdk.Context) {
 	t.Helper()
 	requireRetiredSubspace(t, app, ctx, incentive.ModuleName)
+	requireNoKeys(t, app, ctx, incentive.StoreKey, nil)
 	versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
 	require.Equal(t, uint64(2), versions[incentive.ModuleName])
 	params := app.evmKeeper.GetParams(ctx)
@@ -172,18 +178,15 @@ func requireRetiredSubspace(t *testing.T, app *App, ctx sdk.Context, name string
 			}
 		}
 	}
-	for _, store := range []struct {
-		name   string
-		prefix []byte
-	}{
-		{name, nil},
-		{params.StoreKey, []byte(name + "/")},
-	} {
-		iter := sdk.KVStorePrefixIterator(ctx.KVStore(app.keys[store.name]), store.prefix)
-		hasKeys := iter.Valid()
-		require.NoError(t, iter.Close())
-		require.False(t, hasKeys, "stale %s keys in %s", name, store.name)
-	}
+	requireNoKeys(t, app, ctx, params.StoreKey, []byte(name+"/"))
+}
+
+func requireNoKeys(t *testing.T, app *App, ctx sdk.Context, store string, prefix []byte) {
+	t.Helper()
+	iter := sdk.KVStorePrefixIterator(ctx.KVStore(app.keys[store]), prefix)
+	hasKeys := iter.Valid()
+	require.NoError(t, iter.Close())
+	require.False(t, hasKeys, "stale %s keys in %s", prefix, store)
 }
 
 func TestV029RewardRetirement(t *testing.T) {
@@ -240,7 +243,8 @@ func TestV029RewardRetirement(t *testing.T) {
 	evmParams.EIP712AllowedMsgs = append(evmParams.EIP712AllowedMsgs, last)
 	require.NoError(t, app.evmKeeper.SetParams(ctx, evmParams))
 	versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
-	versions[incentive.ModuleName] = 1
+	versions[incentive.ModuleName], versions[savings.ModuleName] = 1, 1
+	old.Set([]byte("savings/SupportedDenoms"), []byte(`["ukava","bkava"]`))
 	versions[community.ModuleName], versions[kavadist.ModuleName], versions[committee.ModuleName] = 2, 1, 1
 	app.upgradeKeeper.SetModuleVersionMap(ctx, versions)
 
@@ -252,6 +256,7 @@ func TestV029RewardRetirement(t *testing.T) {
 		{Subspace: "auction", Key: key},
 		{Subspace: kavadist.ModuleName, Key: "Periods"},
 		{Subspace: incentive.ModuleName, Key: "ClaimEnd"},
+		{Subspace: savings.ModuleName, Key: "SupportedDenoms"},
 	}}
 	retired := &committee.ParamsChangePermission{AllowedParamsChanges: grant.AllowedParamsChanges[:1]}
 	com := committee.MustNewMemberCommittee(1, "test", []sdk.AccAddress{voter},
@@ -261,13 +266,18 @@ func TestV029RewardRetirement(t *testing.T) {
 	change := proposal.NewParameterChangeProposal("Activate", "Old parameter change", []proposal.ParamChange{
 		proposal.NewParamChange(kavadist.ModuleName, key, "true"),
 	})
-	app.committeeKeeper.SetProposal(ctx, committee.MustNewProposal(change, 1, com.ID, start.Add(time.Hour)))
-	app.committeeKeeper.SetVote(ctx, committee.NewVote(1, voter, committee.VOTE_TYPE_YES))
 	extend := proposal.NewParameterChangeProposal("Extend", "Extend the claim period", []proposal.ParamChange{
 		proposal.NewParamChange(incentive.ModuleName, "ClaimEnd", `"2031-01-01T00:00:00Z"`),
 	})
-	app.committeeKeeper.SetProposal(ctx, committee.MustNewProposal(extend, 2, com.ID, start.Add(time.Hour)))
-	app.committeeKeeper.SetVote(ctx, committee.NewVote(2, voter, committee.VOTE_TYPE_YES))
+	reopen := proposal.NewParameterChangeProposal("Reopen", "Enable savings deposits", []proposal.ParamChange{
+		proposal.NewParamChange(savings.ModuleName, "SupportedDenoms", `["usdx"]`),
+	})
+	pending := []*proposal.ParameterChangeProposal{change, extend, reopen}
+	for i, content := range pending {
+		id := uint64(i + 1)
+		app.committeeKeeper.SetProposal(ctx, committee.MustNewProposal(content, id, com.ID, start.Add(time.Hour)))
+		app.committeeKeeper.SetVote(ctx, committee.NewVote(id, voter, committee.VOTE_TYPE_YES))
+	}
 	require.NoError(t, app.upgradeKeeper.ScheduleUpgrade(ctx, plan))
 	app.EndBlock(abci.RequestEndBlock{Height: header.Height})
 	app.Commit()
@@ -295,9 +305,12 @@ func TestV029RewardRetirement(t *testing.T) {
 		&committee.ParamsChangePermission{AllowedParamsChanges: grant.AllowedParamsChanges[1:2]},
 		&committee.TextPermission{},
 	}, got.GetPermissions())
-	for _, id := range []uint64{1, 2} {
-		_, pending := app.committeeKeeper.GetProposal(ctx, id)
-		require.False(t, pending)
+	for i, content := range pending {
+		_, found := app.committeeKeeper.GetProposal(ctx, uint64(i+1))
+		require.False(t, found)
+		handleChange := app.govKeeper.LegacyRouter().GetRoute(content.ProposalRoute())
+		require.ErrorIs(t, handleChange(ctx, content), proposal.ErrUnknownSubspace)
+		require.Error(t, app.committeeKeeper.ValidatePubProposal(ctx, content))
 	}
 	var outcomes []string
 	for _, e := range events {
@@ -306,10 +319,8 @@ func TestV029RewardRetirement(t *testing.T) {
 			outcomes = append(outcomes, outcome.Value)
 		}
 	}
-	require.Equal(t, []string{committee.Invalid.String(), committee.Invalid.String()}, outcomes)
-	handleChange := app.govKeeper.LegacyRouter().GetRoute(change.ProposalRoute())
-	require.ErrorIs(t, handleChange(ctx, change), proposal.ErrUnknownSubspace)
-	require.Error(t, app.committeeKeeper.ValidatePubProposal(ctx, change))
-	require.ErrorIs(t, handleChange(ctx, extend), proposal.ErrUnknownSubspace)
-	require.Error(t, app.committeeKeeper.ValidatePubProposal(ctx, extend))
+	require.Len(t, outcomes, len(pending))
+	for _, outcome := range outcomes {
+		require.Equal(t, committee.Invalid.String(), outcome)
+	}
 }

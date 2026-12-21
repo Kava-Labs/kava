@@ -34,94 +34,6 @@ func (suite *strategySavingsTestSuite) TestGetStrategyType() {
 	suite.Equal(types.STRATEGY_TYPE_SAVINGS, strategy.GetStrategyType())
 }
 
-func (suite *strategySavingsTestSuite) TestDeposit_SingleAcc() {
-	startBalance := sdk.NewInt64Coin(savingsVaultDenom, 1000)
-	depositAmount := sdk.NewInt64Coin(savingsVaultDenom, 100)
-
-	suite.CreateVault(savingsVaultDenom, types.StrategyTypes{types.STRATEGY_TYPE_SAVINGS}, false, nil)
-
-	acc := suite.CreateAccount(sdk.NewCoins(startBalance), 0)
-
-	err := suite.Keeper.Deposit(suite.Ctx, acc.GetAddress(), depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
-
-	suite.SavingsDepositAmountEqual(sdk.NewCoins(depositAmount))
-	suite.VaultTotalValuesEqual(sdk.NewCoins(depositAmount))
-	suite.VaultTotalSharesEqual(types.NewVaultShares(
-		types.NewVaultShare(depositAmount.Denom, sdk.NewDecFromInt(depositAmount.Amount)),
-	))
-
-	// Query vault total
-	totalValue, err := suite.Keeper.GetVaultTotalValue(suite.Ctx, savingsVaultDenom)
-	suite.Require().NoError(err)
-
-	suite.Equal(depositAmount, totalValue)
-}
-
-func (suite *strategySavingsTestSuite) TestDeposit_SingleAcc_MultipleDeposits() {
-	startBalance := sdk.NewInt64Coin(savingsVaultDenom, 1000)
-	depositAmount := sdk.NewInt64Coin(savingsVaultDenom, 100)
-
-	suite.CreateVault(savingsVaultDenom, types.StrategyTypes{types.STRATEGY_TYPE_SAVINGS}, false, nil)
-
-	acc := suite.CreateAccount(sdk.NewCoins(startBalance), 0)
-
-	err := suite.Keeper.Deposit(suite.Ctx, acc.GetAddress(), depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
-
-	// Second deposit
-	err = suite.Keeper.Deposit(suite.Ctx, acc.GetAddress(), depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
-
-	expectedVaultBalance := depositAmount.Add(depositAmount)
-	suite.SavingsDepositAmountEqual(sdk.NewCoins(expectedVaultBalance))
-	suite.VaultTotalValuesEqual(sdk.NewCoins(expectedVaultBalance))
-	suite.VaultTotalSharesEqual(types.NewVaultShares(
-		types.NewVaultShare(expectedVaultBalance.Denom, sdk.NewDecFromInt(expectedVaultBalance.Amount)),
-	))
-
-	// Query vault total
-	totalValue, err := suite.Keeper.GetVaultTotalValue(suite.Ctx, savingsVaultDenom)
-	suite.Require().NoError(err)
-
-	suite.Equal(depositAmount.Add(depositAmount), totalValue)
-}
-
-func (suite *strategySavingsTestSuite) TestDeposit_MultipleAcc_MultipleDeposits() {
-	startBalance := sdk.NewInt64Coin(savingsVaultDenom, 1000)
-	depositAmount := sdk.NewInt64Coin(savingsVaultDenom, 100)
-
-	expectedTotalValue := sdk.NewCoin(savingsVaultDenom, depositAmount.Amount.MulRaw(4))
-
-	suite.CreateVault(savingsVaultDenom, types.StrategyTypes{types.STRATEGY_TYPE_SAVINGS}, false, nil)
-
-	acc1 := suite.CreateAccount(sdk.NewCoins(startBalance), 0)
-	acc2 := suite.CreateAccount(sdk.NewCoins(startBalance), 0)
-
-	// 2 deposits each account
-	for i := 0; i < 2; i++ {
-		// Deposit from acc1
-		err := suite.Keeper.Deposit(suite.Ctx, acc1.GetAddress(), depositAmount, types.STRATEGY_TYPE_SAVINGS)
-		suite.Require().NoError(err)
-
-		// Deposit from acc2
-		err = suite.Keeper.Deposit(suite.Ctx, acc2.GetAddress(), depositAmount, types.STRATEGY_TYPE_SAVINGS)
-		suite.Require().NoError(err)
-	}
-
-	suite.SavingsDepositAmountEqual(sdk.NewCoins(expectedTotalValue))
-	suite.VaultTotalValuesEqual(sdk.NewCoins(expectedTotalValue))
-	suite.VaultTotalSharesEqual(types.NewVaultShares(
-		types.NewVaultShare(expectedTotalValue.Denom, sdk.NewDecFromInt(expectedTotalValue.Amount)),
-	))
-
-	// Query vault total
-	totalValue, err := suite.Keeper.GetVaultTotalValue(suite.Ctx, savingsVaultDenom)
-	suite.Require().NoError(err)
-
-	suite.Equal(expectedTotalValue, totalValue)
-}
-
 func (suite *strategySavingsTestSuite) TestGetVaultTotalValue_Empty() {
 	suite.CreateVault(savingsVaultDenom, types.StrategyTypes{types.STRATEGY_TYPE_SAVINGS}, false, nil)
 
@@ -148,8 +60,7 @@ func (suite *strategySavingsTestSuite) TestGetVaultTotalValue_NoDenomDeposit() {
 	acc := suite.CreateAccount(sdk.NewCoins(startBalance), 0)
 
 	// Deposit vault1
-	err := suite.Keeper.Deposit(suite.Ctx, acc.GetAddress(), depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc.GetAddress(), depositAmount)
 
 	// Query vault total, savings deposit exists for account, but amount in busd does not
 	// Vault2 does not have any value, only returns amount for the correct denom
@@ -170,8 +81,7 @@ func (suite *strategySavingsTestSuite) TestWithdraw() {
 	suite.CreateVault(savingsVaultDenom, types.StrategyTypes{types.STRATEGY_TYPE_SAVINGS}, false, nil)
 
 	acc := suite.CreateAccount(sdk.NewCoins(startBalance), 0)
-	err := suite.Keeper.Deposit(suite.Ctx, acc.GetAddress(), depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc.GetAddress(), depositAmount)
 
 	suite.SavingsDepositAmountEqual(sdk.NewCoins(depositAmount))
 
@@ -207,14 +117,12 @@ func (suite *strategySavingsTestSuite) TestWithdraw_OnlyWithdrawOwnSupply() {
 	// Deposits from 2 accounts
 	acc1 := suite.CreateAccount(sdk.NewCoins(startBalance), 0).GetAddress()
 	acc2 := suite.CreateAccount(sdk.NewCoins(startBalance), 1).GetAddress()
-	err := suite.Keeper.Deposit(suite.Ctx, acc1, depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc1, depositAmount)
 
-	err = suite.Keeper.Deposit(suite.Ctx, acc2, depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc2, depositAmount)
 
 	// Withdraw
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc1, depositAmount, types.STRATEGY_TYPE_SAVINGS)
+	_, err := suite.Keeper.Withdraw(suite.Ctx, acc1, depositAmount, types.STRATEGY_TYPE_SAVINGS)
 	suite.Require().NoError(err)
 
 	// Withdraw again
@@ -237,20 +145,16 @@ func (suite *strategySavingsTestSuite) TestWithdraw_WithAccumulatedSavings() {
 	acc := suite.CreateAccount(sdk.NewCoins(startBalance), 0).GetAddress()
 	acc2 := suite.CreateAccount(sdk.NewCoins(startBalance), 1).GetAddress()
 
-	err := suite.Keeper.Deposit(suite.Ctx, acc, depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc, depositAmount)
 
 	// Deposit from acc2 so the vault doesn't get deleted when withdrawing
-	err = suite.Keeper.Deposit(suite.Ctx, acc2, depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc2, depositAmount)
 
 	// Direct savings deposit from module account to increase vault value
-	err = suite.App.FundModuleAccount(suite.Ctx, types.ModuleName, sdk.NewCoins(sdk.NewInt64Coin(savingsVaultDenom, 20)))
+	err := suite.App.FundModuleAccount(suite.Ctx, types.ModuleName, sdk.NewCoins(sdk.NewInt64Coin(savingsVaultDenom, 20)))
 	suite.Require().NoError(err)
 
-	macc := suite.AccountKeeper.GetModuleAccount(suite.Ctx, types.ModuleName)
-	err = suite.SavingsKeeper.Deposit(suite.Ctx, macc.GetAddress(), sdk.NewCoins(sdk.NewInt64Coin(savingsVaultDenom, 20)))
-	suite.Require().NoError(err)
+	testutil.SeedSavingsBacking(suite.T(), suite.App, suite.Ctx, sdk.NewCoins(sdk.NewInt64Coin(savingsVaultDenom, 20)))
 
 	// Query account value
 	accValue, err := suite.Keeper.GetVaultAccountValue(suite.Ctx, savingsVaultDenom, acc)
@@ -300,8 +204,7 @@ func (suite *strategySavingsTestSuite) TestAccountShares() {
 	acc2 := suite.CreateAccount(sdk.NewCoins(startBalance), 1).GetAddress()
 
 	// 1. acc1 deposit 100
-	err = suite.Keeper.Deposit(suite.Ctx, acc1, depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc1, depositAmount)
 
 	acc1Shares, found := suite.Keeper.GetVaultAccountShares(suite.Ctx, acc1)
 	suite.Require().True(found)
@@ -309,15 +212,12 @@ func (suite *strategySavingsTestSuite) TestAccountShares() {
 
 	// 2. Direct savings deposit from module account to increase vault value
 	// Total value: 100 -> 110
-	macc := suite.AccountKeeper.GetModuleAccount(suite.Ctx, types.ModuleName)
-	err = suite.SavingsKeeper.Deposit(suite.Ctx, macc.GetAddress(), sdk.NewCoins(sdk.NewInt64Coin(savingsVaultDenom, 10)))
-	suite.Require().NoError(err)
+	testutil.SeedSavingsBacking(suite.T(), suite.App, suite.Ctx, sdk.NewCoins(sdk.NewInt64Coin(savingsVaultDenom, 10)))
 
 	// 2. acc2 deposit 100
 	// share price is 10% more expensive now
 	// savings 110 -> 210
-	err = suite.Keeper.Deposit(suite.Ctx, acc2, depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc2, depositAmount)
 
 	// 100 * 100 / 210 = 47.619047619 shares
 	// 2.1 price * 47.619047619 = 99.9999999999
@@ -342,12 +242,10 @@ func (suite *strategySavingsTestSuite) TestAccountShares() {
 
 	// Savings deposit again from module account to triple original value
 	// 210 -> 300
-	err = suite.SavingsKeeper.Deposit(suite.Ctx, macc.GetAddress(), sdk.NewCoins(sdk.NewInt64Coin(savingsVaultDenom, 90)))
-	suite.Require().NoError(err)
+	testutil.SeedSavingsBacking(suite.T(), suite.App, suite.Ctx, sdk.NewCoins(sdk.NewInt64Coin(savingsVaultDenom, 90)))
 
 	// Deposit again from acc1
-	err = suite.Keeper.Deposit(suite.Ctx, acc1, depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc1, depositAmount)
 
 	acc1Shares, found = suite.Keeper.GetVaultAccountShares(suite.Ctx, acc1)
 	suite.Require().True(found)
@@ -376,12 +274,10 @@ func (suite *strategySavingsTestSuite) TestWithdraw_AccumulatedAmount() {
 	acc2 := suite.CreateAccount(sdk.NewCoins(startBalance), 1).GetAddress()
 
 	// 1. acc1 deposit 100
-	err = suite.Keeper.Deposit(suite.Ctx, acc1, depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc1, depositAmount)
 
 	// acc2 deposit 100, just to make sure other deposits do not affect acc1
-	err = suite.Keeper.Deposit(suite.Ctx, acc2, depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc2, depositAmount)
 
 	acc1Shares, found := suite.Keeper.GetVaultAccountShares(suite.Ctx, acc1)
 	suite.Require().True(found)
@@ -389,9 +285,7 @@ func (suite *strategySavingsTestSuite) TestWithdraw_AccumulatedAmount() {
 
 	// 2. Direct savings deposit from module account to increase vault value
 	// Total value: 200 -> 220, 110 each account
-	macc := suite.AccountKeeper.GetModuleAccount(suite.Ctx, types.ModuleName)
-	err = suite.SavingsKeeper.Deposit(suite.Ctx, macc.GetAddress(), sdk.NewCoins(sdk.NewInt64Coin(savingsVaultDenom, 20)))
-	suite.Require().NoError(err)
+	testutil.SeedSavingsBacking(suite.T(), suite.App, suite.Ctx, sdk.NewCoins(sdk.NewInt64Coin(savingsVaultDenom, 20)))
 
 	// 3. Withdraw all from acc1 - including accumulated amount
 	_, err = suite.Keeper.Withdraw(suite.Ctx, acc1, depositAmount.AddAmount(sdkmath.NewInt(10)), types.STRATEGY_TYPE_SAVINGS)
@@ -414,12 +308,10 @@ func (suite *strategySavingsTestSuite) TestWithdraw_AccumulatedTruncated() {
 	acc2 := suite.CreateAccount(sdk.NewCoins(startBalance), 1).GetAddress()
 
 	// 1. acc1 deposit 100
-	err = suite.Keeper.Deposit(suite.Ctx, acc1, depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc1, depositAmount)
 
 	// acc2 deposit 100, just to make sure other deposits do not affect acc1
-	err = suite.Keeper.Deposit(suite.Ctx, acc2, depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc2, depositAmount)
 
 	acc1Shares, found := suite.Keeper.GetVaultAccountShares(suite.Ctx, acc1)
 	suite.Require().True(found)
@@ -427,9 +319,7 @@ func (suite *strategySavingsTestSuite) TestWithdraw_AccumulatedTruncated() {
 
 	// 2. Direct savings deposit from module account to increase vault value
 	// Total value: 200 -> 211, 105.5 each account
-	macc := suite.AccountKeeper.GetModuleAccount(suite.Ctx, types.ModuleName)
-	err = suite.SavingsKeeper.Deposit(suite.Ctx, macc.GetAddress(), sdk.NewCoins(sdk.NewInt64Coin(savingsVaultDenom, 11)))
-	suite.Require().NoError(err)
+	testutil.SeedSavingsBacking(suite.T(), suite.App, suite.Ctx, sdk.NewCoins(sdk.NewInt64Coin(savingsVaultDenom, 11)))
 
 	accBal, err := suite.Keeper.GetVaultAccountValue(suite.Ctx, savingsVaultDenom, acc1)
 	suite.Require().NoError(err)
@@ -458,8 +348,7 @@ func (suite *strategySavingsTestSuite) TestWithdraw_ExpensiveShares() {
 	acc1 := suite.CreateAccount(sdk.NewCoins(startBalance), 0).GetAddress()
 
 	// 1. acc1 deposit 100
-	err = suite.Keeper.Deposit(suite.Ctx, acc1, depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc1, depositAmount)
 
 	acc1Shares, found := suite.Keeper.GetVaultAccountShares(suite.Ctx, acc1)
 	suite.Require().True(found)
@@ -467,9 +356,7 @@ func (suite *strategySavingsTestSuite) TestWithdraw_ExpensiveShares() {
 
 	// 2. Direct savings deposit from module account to increase vault value
 	// Total value: 100 -> 2000, shares now 10usdx each
-	macc := suite.AccountKeeper.GetModuleAccount(suite.Ctx, types.ModuleName)
-	err = suite.SavingsKeeper.Deposit(suite.Ctx, macc.GetAddress(), sdk.NewCoins(sdk.NewInt64Coin(savingsVaultDenom, 1900)))
-	suite.Require().NoError(err)
+	testutil.SeedSavingsBacking(suite.T(), suite.App, suite.Ctx, sdk.NewCoins(sdk.NewInt64Coin(savingsVaultDenom, 1900)))
 
 	accBal, err := suite.Keeper.GetVaultAccountValue(suite.Ctx, savingsVaultDenom, acc1)
 	suite.Require().NoError(err)

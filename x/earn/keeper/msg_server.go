@@ -9,6 +9,7 @@ import (
 )
 
 type msgServer struct {
+	types.UnimplementedMsgServer
 	keeper Keeper
 }
 
@@ -18,31 +19,7 @@ func NewMsgServerImpl(keeper Keeper) types.MsgServer {
 	return &msgServer{keeper: keeper}
 }
 
-var _ types.MsgServer = msgServer{}
-
-// Deposit handles MsgDeposit messages
-func (m msgServer) Deposit(goCtx context.Context, msg *types.MsgDeposit) (*types.MsgDepositResponse, error) {
-	ctx := sdk.UnwrapSDKContext(goCtx)
-
-	depositor, err := sdk.AccAddressFromBech32(msg.Depositor)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := m.keeper.Deposit(ctx, depositor, msg.Amount, msg.Strategy); err != nil {
-		return nil, err
-	}
-
-	ctx.EventManager().EmitEvent(
-		sdk.NewEvent(
-			sdk.EventTypeMessage,
-			sdk.NewAttribute(sdk.AttributeKeyModule, types.ModuleName),
-			sdk.NewAttribute(sdk.AttributeKeySender, depositor.String()),
-		),
-	)
-
-	return &types.MsgDepositResponse{}, nil
-}
+var _ types.MsgServer = (*msgServer)(nil)
 
 // Withdraw handles MsgWithdraw messages
 func (m msgServer) Withdraw(goCtx context.Context, msg *types.MsgWithdraw) (*types.MsgWithdrawResponse, error) {

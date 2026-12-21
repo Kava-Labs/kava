@@ -96,17 +96,19 @@ func TestV029ProtocolFlows(t *testing.T) {
 				user.validator = val.GetOperator()
 				seedLiquidDelegation(t, app, ctx, val, 10_000_000)
 				user.enter(t, app, ctx)
+				checkVaults := expectVaultsUnchanged(t, app, ctx)
 				requireRetiredIncentive(t, app, ctx)
 				liquidAddr := app.accountKeeper.GetModuleAddress(liquid.ModuleAccountName)
 				liquidBefore := app.bankKeeper.GetAllBalances(ctx, liquidAddr)
 				if migrate {
 					versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
-					versions[incentive.ModuleName], versions[committee.ModuleName] = 1, 2
+					versions[incentive.ModuleName], versions[committee.ModuleName], versions[savings.ModuleName] = 1, 2, 1
 					app.upgradeKeeper.SetModuleVersionMap(ctx, versions)
 					ctx.KVStore(app.keys[incentive.StoreKey]).Set([]byte{1, 2}, []byte("claim"))
 					// An active v1 bKAVA period used to withdraw Liquid's staking
 					// rewards into KavaDist. Even the upgrade block must skip it.
 					old := ctx.KVStore(app.keys[params.StoreKey])
+					old.Set([]byte("savings/SupportedDenoms"), []byte(`["bkava","usdx","ukava"]`))
 					old.Set([]byte("incentive/ClaimEnd"), []byte(`"2030-02-01T00:00:00Z"`))
 					old.Set([]byte("incentive/EarnRewardPeriods"), []byte(
 						`[{"active":true,"collateral_type":"bkava","start":"2025-01-01T00:00:00Z","end":"2030-01-01T00:00:00Z",`+
@@ -123,6 +125,8 @@ func TestV029ProtocolFlows(t *testing.T) {
 				requireRetiredIncentive(t, app, ctx)
 				require.Equal(t, liquidBefore, app.bankKeeper.GetAllBalances(ctx, liquidAddr))
 				require.Equal(t, initialReserve, reserve(app, ctx))
+				requireRetiredSubspace(t, app, ctx, savings.ModuleName)
+				checkVaults(ctx)
 				user.modify(t, app, ctx)
 				commit(app)
 			})
@@ -136,6 +140,7 @@ func TestV029ProtocolFlows(t *testing.T) {
 				info, found := app.slashingKeeper.GetValidatorSigningInfo(ctx, header.ProposerAddress)
 				require.True(t, found)
 				require.Equal(t, header.Height-genesis.InitialHeight, info.IndexOffset)
+				requireRetiredSubspace(t, app, ctx, savings.ModuleName)
 				user.exit(t, app, ctx)
 				user.liquidate(t, app, ctx)
 				commit(app)
@@ -182,13 +187,34 @@ func (u protocolUser) enter(t *testing.T, app *App, ctx sdk.Context) {
 	create := cdp.NewMsgCreateCDP(u.addr, bnb(100_000_000), usdx(20_000_000), "bnb-a")
 	deposit := hard.NewMsgDeposit(u.addr, sdk.NewCoins(ukava(100_000_000)))
 	borrow := hard.NewMsgBorrow(u.addr, sdk.NewCoins(ukava(20_000_000)))
-	save := savings.NewMsgDeposit(u.addr, sdk.NewCoins(usdx(4_000_000)))
-	u.deliver(t, app, ctx, &create, &deposit, &borrow, &save,
+	u.deliver(t, app, ctx, &create, &deposit, &borrow,
 		swap.NewMsgDeposit(u.addr.String(), bnb(10_000_000), usdx(10_000_000), sdk.ZeroDec(), u.deadline),
-		earn.NewMsgDeposit(u.addr.String(), usdx(5_000_000), earn.STRATEGY_TYPE_HARD),
-		earn.NewMsgDeposit(u.addr.String(), ukava(5_000_000), earn.STRATEGY_TYPE_SAVINGS),
-		staking.NewMsgDelegate(u.addr, u.validator, ukava(50_000_000)),
-		earn.NewMsgDeposit(u.addr.String(), bkava, earn.STRATEGY_TYPE_SAVINGS))
+		staking.NewMsgDelegate(u.addr, u.validator, ukava(50_000_000)))
+
+	direct := sdk.NewCoins(usdx(4_000_000))
+	require.NoError(t, app.bankKeeper.SendCoinsFromAccountToModule(ctx, u.addr, savings.ModuleName, direct))
+	app.savingsKeeper.SetDeposit(ctx, savings.NewDeposit(u.addr, direct))
+	seedEarnVaults(t, app, ctx, u.addr, sdk.NewCoins(ukava(5_000_000), bkava), sdk.NewCoins(usdx(5_000_000)))
+}
+
+// seedEarnVaults sets up one owner's existing, fully backed vaults with one
+// share per base unit. The only open deposit path here is HARD's.
+func seedEarnVaults(t *testing.T, app *App, ctx sdk.Context, owner sdk.AccAddress, saved, lent sdk.Coins) {
+	t.Helper()
+	addr := app.accountKeeper.GetModuleAddress(earn.ModuleName)
+	require.NoError(t, app.bankKeeper.SendCoinsFromAccountToModule(ctx, owner, savings.ModuleName, saved))
+	app.savingsKeeper.SetDeposit(ctx, savings.NewDeposit(addr, saved))
+	if !lent.Empty() {
+		require.NoError(t, app.bankKeeper.SendCoinsFromAccountToModule(ctx, owner, earn.ModuleName, lent))
+		require.NoError(t, app.hardKeeper.Deposit(ctx, addr, lent))
+	}
+	shares := earn.NewVaultShares()
+	for _, coin := range saved.Add(lent...) {
+		vault := earn.NewVaultRecord(coin.Denom, sdk.NewDecFromInt(coin.Amount))
+		app.earnKeeper.SetVaultRecord(ctx, vault)
+		shares = shares.Add(vault.TotalShares)
+	}
+	app.earnKeeper.SetVaultShareRecord(ctx, earn.NewVaultShareRecord(owner, shares))
 }
 
 func (u protocolUser) modify(t *testing.T, app *App, ctx sdk.Context) {

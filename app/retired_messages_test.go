@@ -146,6 +146,10 @@ func TestRetiredTransactions(t *testing.T) {
 	checkRetired("liquid", "MsgMintDerivative", mint)
 	checkRetired("router", "MsgMintDeposit", mint)
 	checkRetired("router", "MsgDelegateMintDeposit", mint)
+	// A single ukava. Earn also specifies the Savings strategy.
+	const deposit = "120a0a05756b617661120131"
+	checkRetired("earn", "MsgDeposit", deposit+"1802")
+	checkRetired("savings", "MsgDeposit", deposit)
 
 	// Every Kava message with no handler needs a case above. This also catches
 	// a service allowlist that accidentally drops a live route.

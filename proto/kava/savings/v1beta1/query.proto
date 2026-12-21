@@ -12,11 +12,6 @@ option go_package = "github.com/kava-labs/kava/x/savings/types";
 
 // Query defines the gRPC querier service for savings module
 service Query {
-  // Params queries all parameters of the savings module.
-  rpc Params(QueryParamsRequest) returns (QueryParamsResponse) {
-    option (google.api.http).get = "/kava/savings/v1beta1/params";
-  }
-
   // Deposits queries savings deposits.
   rpc Deposits(QueryDepositsRequest) returns (QueryDepositsResponse) {
     option (google.api.http).get = "/kava/savings/v1beta1/deposits";
@@ -26,18 +21,6 @@ service Query {
   rpc TotalSupply(QueryTotalSupplyRequest) returns (QueryTotalSupplyResponse) {
     option (google.api.http).get = "/kava/savings/v1beta1/total_supply";
   }
-}
-
-// QueryParamsRequest defines the request type for querying x/savings
-// parameters.
-message QueryParamsRequest {}
-
-// QueryParamsResponse defines the response type for querying x/savings
-// parameters.
-message QueryParamsResponse {
-  option (gogoproto.goproto_getters) = false;
-
-  Params params = 1 [(gogoproto.nullable) = false];
 }
 
 // QueryDepositsRequest defines the request type for querying x/savings

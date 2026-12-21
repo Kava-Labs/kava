@@ -49,23 +49,7 @@ func (suite *grpcQueryTestSuite) SetupTest() {
 	suite.keeper = suite.tApp.GetSavingsKeeper()
 	suite.queryServer = keeper.NewQueryServerImpl(suite.keeper)
 
-	err := suite.tApp.FundModuleAccount(
-		suite.ctx,
-		types.ModuleAccountName,
-		cs(
-			c("usdx", 10000000000),
-			c("busd", 10000000000),
-		),
-	)
-	suite.Require().NoError(err)
-
-	savingsGenesis := types.GenesisState{
-		Params: types.NewParams([]string{"bnb", "busd", bkava1, bkava2}),
-	}
-	savingsGenState := app.GenesisState{types.ModuleName: suite.tApp.AppCodec().MustMarshalJSON(&savingsGenesis)}
-
 	suite.tApp.InitializeFromGenesisStates(
-		savingsGenState,
 		app.NewFundedGenStateWithSameCoins(
 			suite.tApp.AppCodec(),
 			cs(
@@ -77,26 +61,10 @@ func (suite *grpcQueryTestSuite) SetupTest() {
 	)
 }
 
-func (suite *grpcQueryTestSuite) TestGrpcQueryParams() {
-	res, err := suite.queryServer.Params(sdk.WrapSDKContext(suite.ctx), &types.QueryParamsRequest{})
-	suite.Require().NoError(err)
-
-	var expected types.GenesisState
-	savingsGenesis := types.GenesisState{
-		Params: types.NewParams([]string{"bnb", "busd", bkava1, bkava2}),
-	}
-	savingsGenState := app.GenesisState{types.ModuleName: suite.tApp.AppCodec().MustMarshalJSON(&savingsGenesis)}
-	suite.tApp.AppCodec().MustUnmarshalJSON(savingsGenState[types.ModuleName], &expected)
-
-	suite.Equal(expected.Params, res.Params, "params should equal test genesis state")
-}
-
 func (suite *grpcQueryTestSuite) TestGrpcQueryDeposits() {
 	suite.addDeposits([]types.Deposit{
-		dep(suite.addrs[0], cs(c("bnb", 100000000))),
+		dep(suite.addrs[0], cs(c("bnb", 100000000), c("busd", 28000000))),
 		dep(suite.addrs[1], cs(c("bnb", 20000000))),
-		dep(suite.addrs[0], cs(c("busd", 20000000))),
-		dep(suite.addrs[0], cs(c("busd", 8000000))),
 	})
 
 	tests := []struct {
@@ -268,10 +236,11 @@ func (suite *grpcQueryTestSuite) TestGrpcQueryTotalSupply() {
 
 func (suite *grpcQueryTestSuite) addDeposits(deposits types.Deposits) {
 	for _, dep := range deposits {
-		suite.NotPanics(func() {
-			err := suite.keeper.Deposit(suite.ctx, dep.Depositor, dep.Amount)
-			suite.Require().NoError(err)
-		})
+		err := suite.tApp.GetBankKeeper().SendCoinsFromAccountToModule(
+			suite.ctx, dep.Depositor, types.ModuleAccountName, dep.Amount,
+		)
+		suite.Require().NoError(err)
+		suite.keeper.SetDeposit(suite.ctx, dep)
 	}
 }
 

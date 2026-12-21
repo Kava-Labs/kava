@@ -60,13 +60,12 @@ func (suite *withdrawTestSuite) TestWithdraw_NoVaultShareRecord() {
 
 	// Create deposit from acc1 so the VaultRecord exists in state
 	acc1 := suite.CreateAccount(sdk.NewCoins(startBalance), 0)
-	err := suite.Keeper.Deposit(suite.Ctx, acc1.GetAddress(), acc1DepositAmount, types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc1.GetAddress(), acc1DepositAmount)
 
 	acc2 := suite.CreateAccount(sdk.NewCoins(startBalance), 1)
 
 	// Withdraw from acc2 without having any prior deposits
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc2.GetAddress(), acc2WithdrawAmount, types.STRATEGY_TYPE_HARD)
+	_, err := suite.Keeper.Withdraw(suite.Ctx, acc2.GetAddress(), acc2WithdrawAmount, types.STRATEGY_TYPE_HARD)
 	suite.Require().Error(err)
 	suite.Require().ErrorIs(err, types.ErrVaultShareRecordNotFound)
 
@@ -92,10 +91,9 @@ func (suite *withdrawTestSuite) TestWithdraw_ExceedBalance() {
 
 	acc := suite.CreateAccount(sdk.NewCoins(startBalance), 0)
 
-	err := suite.Keeper.Deposit(suite.Ctx, acc.GetAddress(), depositAmount, types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc.GetAddress(), depositAmount)
 
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc.GetAddress(), withdrawAmount, types.STRATEGY_TYPE_HARD)
+	_, err := suite.Keeper.Withdraw(suite.Ctx, acc.GetAddress(), withdrawAmount, types.STRATEGY_TYPE_HARD)
 	suite.Require().Error(err)
 	suite.Require().ErrorIs(err, types.ErrInsufficientValue)
 
@@ -185,10 +183,9 @@ func (suite *withdrawTestSuite) TestWithdraw_FullBalance() {
 
 	acc := suite.CreateAccount(sdk.NewCoins(startBalance), 0)
 
-	err := suite.Keeper.Deposit(suite.Ctx, acc.GetAddress(), depositAmount, types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc.GetAddress(), depositAmount)
 
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc.GetAddress(), withdrawAmount, types.STRATEGY_TYPE_HARD)
+	_, err := suite.Keeper.Withdraw(suite.Ctx, acc.GetAddress(), withdrawAmount, types.STRATEGY_TYPE_HARD)
 	suite.Require().NoError(err)
 
 	// No net changes in balances
@@ -212,10 +209,9 @@ func (suite *withdrawTestSuite) TestWithdraw_Partial() {
 
 	acc := suite.CreateAccount(sdk.NewCoins(startBalance), 0)
 
-	err := suite.Keeper.Deposit(suite.Ctx, acc.GetAddress(), depositAmount, types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc.GetAddress(), depositAmount)
 
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc.GetAddress(), partialWithdrawAmount, types.STRATEGY_TYPE_HARD)
+	_, err := suite.Keeper.Withdraw(suite.Ctx, acc.GetAddress(), partialWithdrawAmount, types.STRATEGY_TYPE_HARD)
 	suite.Require().NoError(err)
 
 	suite.AccountBalanceEqual(
@@ -260,13 +256,9 @@ func (suite *withdrawTestSuite) TestWithdraw_bKava() {
 		[]sdk.AccAddress{},
 	)
 
-	err := suite.Keeper.Deposit(suite.Ctx, acc1.GetAddress(), depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(
-		err,
-		"should be able to deposit bkava derivative denom in bkava vault",
-	)
+	suite.SeedPosition(acc1.GetAddress(), depositAmount)
 
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc1.GetAddress(), depositAmount, types.STRATEGY_TYPE_SAVINGS)
+	_, err := suite.Keeper.Withdraw(suite.Ctx, acc1.GetAddress(), depositAmount, types.STRATEGY_TYPE_SAVINGS)
 	suite.Require().NoError(
 		err,
 		"should be able to withdraw bkava derivative denom from bkava vault",

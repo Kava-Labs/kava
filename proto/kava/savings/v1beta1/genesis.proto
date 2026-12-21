@@ -8,8 +8,8 @@ option go_package = "github.com/kava-labs/kava/x/savings/types";
 
 // GenesisState defines the savings module's genesis state.
 message GenesisState {
-  // params defines all the parameters of the module.
-  Params params = 1 [(gogoproto.nullable) = false];
+  reserved 1;
+  reserved "params";
 
   repeated Deposit deposits = 2 [
     (gogoproto.castrepeated) = "Deposits",

@@ -20,9 +20,6 @@ type Strategy interface {
 	// from market changes.
 	GetEstimatedTotalAssets(ctx sdk.Context, denom string) (sdk.Coin, error)
 
-	// Deposit the specified amount of coins into this strategy.
-	Deposit(ctx sdk.Context, amount sdk.Coin) error
-
 	// Withdraw the specified amount of coins from this strategy.
 	Withdraw(ctx sdk.Context, amount sdk.Coin) error
 }

@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/kava-labs/kava/app"
@@ -336,40 +335,6 @@ func TestIsStrategyAllowed(t *testing.T) {
 	require.False(t, vault.IsStrategyAllowed(types.STRATEGY_TYPE_SAVINGS))
 	require.False(t, vault.IsStrategyAllowed(types.STRATEGY_TYPE_UNSPECIFIED))
 	require.False(t, vault.IsStrategyAllowed(12345))
-}
-
-func TestIsAccountAllowed_Private(t *testing.T) {
-	acc1 := sdk.AccAddress("acc1")
-	acc2 := sdk.AccAddress("acc2")
-	acc3 := sdk.AccAddress("acc3")
-
-	vault := types.NewAllowedVault(
-		"usdx",
-		[]types.StrategyType{types.STRATEGY_TYPE_HARD},
-		true,
-		[]sdk.AccAddress{acc1, acc2},
-	)
-
-	assert.True(t, vault.IsAccountAllowed(acc1))
-	assert.True(t, vault.IsAccountAllowed(acc2))
-	assert.False(t, vault.IsAccountAllowed(acc3))
-}
-
-func TestIsAccountAllowed_Public(t *testing.T) {
-	acc1 := sdk.AccAddress("acc1")
-	acc2 := sdk.AccAddress("acc2")
-	acc3 := sdk.AccAddress("acc3")
-
-	vault := types.NewAllowedVault(
-		"usdx",
-		[]types.StrategyType{types.STRATEGY_TYPE_HARD},
-		false,
-		[]sdk.AccAddress{},
-	)
-
-	assert.True(t, vault.IsAccountAllowed(acc1))
-	assert.True(t, vault.IsAccountAllowed(acc2))
-	assert.True(t, vault.IsAccountAllowed(acc3))
 }
 
 func TestNewVaultShareRecord(t *testing.T) {

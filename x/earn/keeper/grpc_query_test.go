@@ -128,11 +128,9 @@ func (suite *grpcQueryTestSuite) TestVaults_WithSupply() {
 		sdk.NewInt64Coin(vault2Denom, 1000),
 	), 0)
 
-	err := suite.Keeper.Deposit(suite.Ctx, acc.GetAddress(), depositAmount, types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc.GetAddress(), depositAmount)
 
-	err = suite.Keeper.Deposit(suite.Ctx, acc.GetAddress(), deposit2Amount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc.GetAddress(), deposit2Amount)
 
 	res, err := suite.queryClient.Vaults(context.Background(), types.NewQueryVaultsRequest())
 	suite.Require().NoError(err)
@@ -177,8 +175,7 @@ func (suite *grpcQueryTestSuite) TestVaults_MixedSupply() {
 		sdk.NewInt64Coin(vault3Denom, 1000),
 	), 0)
 
-	err := suite.Keeper.Deposit(suite.Ctx, acc.GetAddress(), depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc.GetAddress(), depositAmount)
 
 	res, err := suite.queryClient.Vaults(context.Background(), types.NewQueryVaultsRequest())
 	suite.Require().NoError(err)
@@ -255,10 +252,6 @@ func (suite *grpcQueryTestSuite) TestDeposits() {
 
 	staking.EndBlocker(suite.Ctx, suite.App.GetStakingKeeper())
 
-	savingsParams := suite.SavingsKeeper.GetParams(suite.Ctx)
-	savingsParams.SupportedDenoms = append(savingsParams.SupportedDenoms, "bkava")
-	suite.SavingsKeeper.SetParams(suite.Ctx, savingsParams)
-
 	// Add vaults
 	suite.CreateVault(vault1Denom, types.StrategyTypes{types.STRATEGY_TYPE_HARD}, false, nil)
 	suite.CreateVault(vault2Denom, types.StrategyTypes{types.STRATEGY_TYPE_HARD}, false, nil)
@@ -276,17 +269,12 @@ func (suite *grpcQueryTestSuite) TestDeposits() {
 	// Deposit into each vault from each account - 4 total deposits
 	// Acc 1: usdx + busd
 	// Acc 2: usdx + bkava-1 + bkava-2
-	err := suite.Keeper.Deposit(suite.Ctx, acc1, deposit1Amount, types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
-	err = suite.Keeper.Deposit(suite.Ctx, acc1, deposit2Amount, types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc1, deposit1Amount)
+	suite.SeedPosition(acc1, deposit2Amount)
 
-	err = suite.Keeper.Deposit(suite.Ctx, acc2, deposit1Amount, types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
-	err = suite.Keeper.Deposit(suite.Ctx, acc2, deposit3Amount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
-	err = suite.Keeper.Deposit(suite.Ctx, acc2, deposit4Amount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc2, deposit1Amount)
+	suite.SeedPosition(acc2, deposit3Amount)
+	suite.SeedPosition(acc2, deposit4Amount)
 
 	suite.Run("specific vault", func() {
 		// Query all deposits for account 1
@@ -551,16 +539,13 @@ func (suite *grpcQueryTestSuite) TestDeposits_bKava() {
 		)
 	})
 
-	err = suite.Keeper.Deposit(suite.Ctx, address1, derivatives1, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(address1, derivatives1)
 
 	err = suite.BankKeeper.SendCoins(suite.Ctx, address2, address1, sdk.NewCoins(derivatives2))
 	suite.Require().NoError(err)
-	err = suite.Keeper.Deposit(suite.Ctx, address1, derivatives2, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(address1, derivatives2)
 
-	err = suite.Keeper.Deposit(suite.Ctx, address1, sdk.NewInt64Coin("ukava", 1e6), types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(address1, sdk.NewInt64Coin("ukava", 1e6))
 
 	suite.Run("multiple deposits", func() {
 		// Query all deposits for account 1
@@ -610,11 +595,7 @@ func (suite *grpcQueryTestSuite) TestVault_bKava_Single() {
 		[]sdk.AccAddress{},
 	)
 
-	err := suite.Keeper.Deposit(suite.Ctx, acc1.GetAddress(), depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(
-		err,
-		"should be able to deposit bkava derivative denom in bkava vault",
-	)
+	suite.SeedPosition(acc1.GetAddress(), depositAmount)
 
 	res, err := suite.queryClient.Vault(
 		context.Background(),
@@ -656,14 +637,11 @@ func (suite *grpcQueryTestSuite) TestVault_bKava_Aggregate() {
 		[]sdk.AccAddress{},
 	)
 
-	err = suite.Keeper.Deposit(suite.Ctx, address1, derivatives1, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(address1, derivatives1)
 
-	err = suite.Keeper.Deposit(suite.Ctx, address2, derivatives2, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(address2, derivatives2)
 
-	err = suite.Keeper.Deposit(suite.Ctx, address3, derivatives3, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
+	suite.SeedPosition(address3, derivatives3)
 
 	// Query "bkava" to get aggregate amount
 	res, err := suite.queryClient.Vault(
@@ -693,13 +671,7 @@ func (suite *grpcQueryTestSuite) TestVault_bKava_Aggregate() {
 
 func (suite *grpcQueryTestSuite) TestTotalSupply() {
 	deposit := func(addr sdk.AccAddress, denom string, amount int64) {
-		err := suite.Keeper.Deposit(
-			suite.Ctx,
-			addr,
-			sdk.NewInt64Coin(denom, amount),
-			types.STRATEGY_TYPE_SAVINGS,
-		)
-		suite.Require().NoError(err)
+		suite.SeedPosition(addr, sdk.NewInt64Coin(denom, amount))
 	}
 	testCases := []struct {
 		name           string

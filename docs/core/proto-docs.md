@@ -469,7 +469,6 @@
   
 - [kava/savings/v1beta1/store.proto](#kava/savings/v1beta1/store.proto)
     - [Deposit](#kava.savings.v1beta1.Deposit)
-    - [Params](#kava.savings.v1beta1.Params)
   
 - [kava/savings/v1beta1/genesis.proto](#kava/savings/v1beta1/genesis.proto)
     - [GenesisState](#kava.savings.v1beta1.GenesisState)
@@ -477,8 +476,6 @@
 - [kava/savings/v1beta1/query.proto](#kava/savings/v1beta1/query.proto)
     - [QueryDepositsRequest](#kava.savings.v1beta1.QueryDepositsRequest)
     - [QueryDepositsResponse](#kava.savings.v1beta1.QueryDepositsResponse)
-    - [QueryParamsRequest](#kava.savings.v1beta1.QueryParamsRequest)
-    - [QueryParamsResponse](#kava.savings.v1beta1.QueryParamsResponse)
     - [QueryTotalSupplyRequest](#kava.savings.v1beta1.QueryTotalSupplyRequest)
     - [QueryTotalSupplyResponse](#kava.savings.v1beta1.QueryTotalSupplyResponse)
   
@@ -6406,21 +6403,6 @@ Deposit defines an amount of coins deposited into a savings module account.
 
 
 
-
-<a name="kava.savings.v1beta1.Params"></a>
-
-### Params
-Params defines the parameters for the savings module.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `supported_denoms` | [string](#string) | repeated |  |
-
-
-
-
-
  <!-- end messages -->
 
  <!-- end enums -->
@@ -6446,7 +6428,6 @@ GenesisState defines the savings module's genesis state.
 
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
-| `params` | [Params](#kava.savings.v1beta1.Params) |  | params defines all the parameters of the module. |
 | `deposits` | [Deposit](#kava.savings.v1beta1.Deposit) | repeated |  |
 
 
@@ -6505,33 +6486,6 @@ deposits.
 
 
 
-<a name="kava.savings.v1beta1.QueryParamsRequest"></a>
-
-### QueryParamsRequest
-QueryParamsRequest defines the request type for querying x/savings
-parameters.
-
-
-
-
-
-
-<a name="kava.savings.v1beta1.QueryParamsResponse"></a>
-
-### QueryParamsResponse
-QueryParamsResponse defines the response type for querying x/savings
-parameters.
-
-
-| Field | Type | Label | Description |
-| ----- | ---- | ----- | ----------- |
-| `params` | [Params](#kava.savings.v1beta1.Params) |  |  |
-
-
-
-
-
-
 <a name="kava.savings.v1beta1.QueryTotalSupplyRequest"></a>
 
 ### QueryTotalSupplyRequest
@@ -6571,7 +6525,6 @@ Query defines the gRPC querier service for savings module
 
 | Method Name | Request Type | Response Type | Description | HTTP Verb | Endpoint |
 | ----------- | ------------ | ------------- | ------------| ------- | -------- |
-| `Params` | [QueryParamsRequest](#kava.savings.v1beta1.QueryParamsRequest) | [QueryParamsResponse](#kava.savings.v1beta1.QueryParamsResponse) | Params queries all parameters of the savings module. | GET|/kava/savings/v1beta1/params|
 | `Deposits` | [QueryDepositsRequest](#kava.savings.v1beta1.QueryDepositsRequest) | [QueryDepositsResponse](#kava.savings.v1beta1.QueryDepositsResponse) | Deposits queries savings deposits. | GET|/kava/savings/v1beta1/deposits|
 | `TotalSupply` | [QueryTotalSupplyRequest](#kava.savings.v1beta1.QueryTotalSupplyRequest) | [QueryTotalSupplyResponse](#kava.savings.v1beta1.QueryTotalSupplyResponse) | TotalSupply returns the total sum of all coins currently locked into the savings module. | GET|/kava/savings/v1beta1/total_supply|
 

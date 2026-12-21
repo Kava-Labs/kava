@@ -29,21 +29,9 @@ func NewMsgDeposit(depositor string, amount sdk.Coin, strategy StrategyType) *Ms
 	}
 }
 
-// ValidateBasic does a simple validation check that doesn't require access to any other information.
-func (msg MsgDeposit) ValidateBasic() error {
-	if _, err := sdk.AccAddressFromBech32(msg.Depositor); err != nil {
-		return errorsmod.Wrap(sdkerrors.ErrInvalidAddress, err.Error())
-	}
-
-	if err := msg.Amount.Validate(); err != nil {
-		return errorsmod.Wrap(sdkerrors.ErrInvalidCoins, err.Error())
-	}
-
-	if err := msg.Strategy.Validate(); err != nil {
-		return errorsmod.Wrap(sdkerrors.ErrInvalidRequest, err.Error())
-	}
-
-	return nil
+// ValidateBasic rejects new deposits before fees while keeping historical messages decodable.
+func (MsgDeposit) ValidateBasic() error {
+	return sdkerrors.ErrNotSupported.Wrap("earn deposits are closed")
 }
 
 // GetSignBytes gets the canonical byte representation of the Msg.

@@ -8,7 +8,6 @@ import (
 	"github.com/cosmos/cosmos-sdk/store/prefix"
 	storetypes "github.com/cosmos/cosmos-sdk/store/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	paramtypes "github.com/cosmos/cosmos-sdk/x/params/types"
 
 	"github.com/kava-labs/kava/x/savings/types"
 )
@@ -17,40 +16,23 @@ import (
 type Keeper struct {
 	key           storetypes.StoreKey
 	cdc           codec.Codec
-	paramSubspace paramtypes.Subspace
 	accountKeeper types.AccountKeeper
 	bankKeeper    types.BankKeeper
 	liquidKeeper  types.LiquidKeeper
-	hooks         types.SavingsHooks
 }
 
 // NewKeeper returns a new keeper for the savings module.
 func NewKeeper(
-	cdc codec.Codec, key storetypes.StoreKey, paramstore paramtypes.Subspace,
+	cdc codec.Codec, key storetypes.StoreKey,
 	ak types.AccountKeeper, bk types.BankKeeper, lk types.LiquidKeeper,
 ) Keeper {
-	if !paramstore.HasKeyTable() {
-		paramstore = paramstore.WithKeyTable(types.ParamKeyTable())
-	}
-
 	return Keeper{
 		cdc:           cdc,
 		key:           key,
-		paramSubspace: paramstore,
 		accountKeeper: ak,
 		bankKeeper:    bk,
 		liquidKeeper:  lk,
-		hooks:         nil,
 	}
-}
-
-// SetHooks adds hooks to the keeper.
-func (k *Keeper) SetHooks(hooks types.MultiSavingsHooks) *Keeper {
-	if k.hooks != nil {
-		panic("cannot set savings hooks twice")
-	}
-	k.hooks = hooks
-	return k
 }
 
 // GetSavingsModuleAccountBalances returns the savings module account balances

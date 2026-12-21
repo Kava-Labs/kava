@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	govcodec "github.com/cosmos/cosmos-sdk/x/gov/codec"
 	govv1beta1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
 )
@@ -64,13 +65,9 @@ func (cdp *CommunityPoolDepositProposal) String() string {
 	return b.String()
 }
 
-// ValidateBasic stateless validation of a community pool multi-spend proposal.
-func (cdp *CommunityPoolDepositProposal) ValidateBasic() error {
-	err := govv1beta1.ValidateAbstract(cdp)
-	if err != nil {
-		return err
-	}
-	return cdp.Amount.Validate()
+// ValidateBasic rejects new proposals to deposit community funds into Earn.
+func (*CommunityPoolDepositProposal) ValidateBasic() error {
+	return sdkerrors.ErrNotSupported.Wrap("earn deposits are closed")
 }
 
 // NewCommunityPoolWithdrawProposal creates a new community pool deposit proposal.

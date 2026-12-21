@@ -26,17 +26,9 @@ func (msg MsgDeposit) Route() string { return RouterKey }
 // Type returns a human-readable string for the message, intended for utilization within tags.
 func (msg MsgDeposit) Type() string { return "savings_deposit" }
 
-// ValidateBasic does a simple validation check that doesn't require access to any other information.
-func (msg MsgDeposit) ValidateBasic() error {
-	_, err := sdk.AccAddressFromBech32(msg.Depositor)
-	if err != nil {
-		return errorsmod.Wrap(sdkerrors.ErrInvalidAddress, err.Error())
-	}
-
-	if !msg.Amount.IsValid() || msg.Amount.IsZero() {
-		return errorsmod.Wrapf(sdkerrors.ErrInvalidCoins, "deposit amount %s", msg.Amount)
-	}
-	return nil
+// ValidateBasic rejects new deposits before fees while keeping historical messages decodable.
+func (MsgDeposit) ValidateBasic() error {
+	return sdkerrors.ErrNotSupported.Wrap("savings deposits are closed")
 }
 
 // GetSignBytes gets the canonical byte representation of the Msg.

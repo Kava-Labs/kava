@@ -22,7 +22,6 @@ import (
 	earnkeeper "github.com/kava-labs/kava/x/earn/keeper"
 	earntypes "github.com/kava-labs/kava/x/earn/types"
 	"github.com/kava-labs/kava/x/router/keeper"
-	savingstypes "github.com/kava-labs/kava/x/savings/types"
 )
 
 // Test suite used for all keeper tests
@@ -320,12 +319,6 @@ func (suite *Suite) CreateVault(
 		suite.Ctx,
 		params,
 	)
-}
-
-// SetSavingsSupportedDenoms overwrites the list of supported denoms in the savings module params.
-func (suite *Suite) SetSavingsSupportedDenoms(denoms []string) {
-	sk := suite.App.GetSavingsKeeper()
-	sk.SetParams(suite.Ctx, savingstypes.NewParams(denoms))
 }
 
 // VaultAccountValueEqual asserts that the vault account value matches the provided coin amount.

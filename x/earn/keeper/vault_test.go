@@ -33,8 +33,7 @@ func (suite *vaultTestSuite) TestGetVaultTotalShares() {
 
 	acc := suite.CreateAccount(sdk.NewCoins(startBalance), 0)
 
-	err := suite.Keeper.Deposit(suite.Ctx, acc.GetAddress(), depositAmount, types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc.GetAddress(), depositAmount)
 
 	vaultTotalShares, found := suite.Keeper.GetVaultTotalShares(suite.Ctx, vaultDenom)
 	suite.Require().True(found)
@@ -95,11 +94,9 @@ func (suite *vaultTestSuite) TestGetVaultAccountSupplied() {
 	suite.Require().False(found)
 
 	// Deposits from both accounts
-	err := suite.Keeper.Deposit(suite.Ctx, acc1.GetAddress(), deposit1Amount, types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc1.GetAddress(), deposit1Amount)
 
-	err = suite.Keeper.Deposit(suite.Ctx, acc2.GetAddress(), deposit2Amount, types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc2.GetAddress(), deposit2Amount)
 
 	// Check balances
 
@@ -123,8 +120,7 @@ func (suite *vaultTestSuite) TestGetVaultAccountValue() {
 
 	suite.CreateVault(vaultDenom, types.StrategyTypes{types.STRATEGY_TYPE_HARD}, false, nil)
 
-	err := suite.Keeper.Deposit(suite.Ctx, acc.GetAddress(), depositAmount, types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc.GetAddress(), depositAmount)
 
 	accValue, err := suite.Keeper.GetVaultAccountValue(suite.Ctx, vaultDenom, acc.GetAddress())
 	suite.Require().NoError(err)
@@ -151,11 +147,10 @@ func (suite *vaultTestSuite) TestGetVaultAccountValue_ShareNotFound() {
 	suite.CreateVault(vaultDenom, types.StrategyTypes{types.STRATEGY_TYPE_HARD}, false, nil)
 
 	// Deposit from acc1 so that vault record exists
-	err := suite.Keeper.Deposit(suite.Ctx, acc1.GetAddress(), depositAmount, types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
+	suite.SeedPosition(acc1.GetAddress(), depositAmount)
 
 	// Query from acc2 with no share record
-	_, err = suite.Keeper.GetVaultAccountValue(suite.Ctx, vaultDenom, acc2.GetAddress())
+	_, err := suite.Keeper.GetVaultAccountValue(suite.Ctx, vaultDenom, acc2.GetAddress())
 	suite.Require().Error(err)
 	suite.Require().Equal("account vault share record for usdx not found", err.Error())
 }
