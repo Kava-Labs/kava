@@ -6,11 +6,17 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kava-labs/kava/x/internal/msgservice"
-	"github.com/kava-labs/kava/x/router/types"
+	liquid "github.com/kava-labs/kava/x/liquid/types"
+	router "github.com/kava-labs/kava/x/router/types"
 )
 
 func TestOnly(t *testing.T) {
-	desc := types.Msg_serviceDesc
+	burn := msgservice.Only(liquid.Msg_serviceDesc, "BurnDerivative")
+	require.Len(t, burn.Methods, 1)
+	require.Equal(t, "BurnDerivative", burn.Methods[0].MethodName)
+	require.Len(t, liquid.Msg_serviceDesc.Methods, 2)
+
+	desc := router.Msg_serviceDesc
 	exits := msgservice.Only(desc, "WithdrawBurn", "WithdrawBurnUndelegate")
 	require.Len(t, exits.Methods, 2)
 	require.Equal(t, "WithdrawBurn", exits.Methods[0].MethodName)

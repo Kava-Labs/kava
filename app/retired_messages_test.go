@@ -1,14 +1,21 @@
 package app
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"math/rand"
+	"strings"
 	"testing"
 	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
+	core "github.com/cometbft/cometbft/rpc/core/types"
+	cmt "github.com/cometbft/cometbft/types"
+	"github.com/cosmos/cosmos-sdk/baseapp"
+	"github.com/cosmos/cosmos-sdk/client"
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	"github.com/cosmos/cosmos-sdk/testutil/sims"
@@ -62,6 +69,9 @@ func TestRetiredTransactions(t *testing.T) {
 	genesis := NewFundedGenStateWithSameCoins(app.appCodec, funds, []sdk.AccAddress{owner, grantee})
 	app.InitializeFromGenesisStatesWithTime(start, genesis)
 	ctx := app.NewContext(false, tmproto.Header{Height: 2, Time: start, ChainID: TestChainId})
+	archive := &retiredTxArchive{result: core.ResultTx{Height: ctx.BlockHeight()}, registry: cfg.InterfaceRegistry}
+	app.RegisterTxService(client.Context{}.WithClient(archive).WithTxConfig(cfg.TxConfig))
+	queries := tx.NewServiceClient(&baseapp.QueryServiceTestHelper{GRPCQueryRouter: app.GRPCQueryRouter(), Ctx: ctx})
 	signed := func(key *secp256k1.PrivKey, msgs ...sdk.Msg) []byte {
 		t.Helper()
 		signer := sdk.AccAddress(key.PubKey().Address())
@@ -78,13 +88,14 @@ func TestRetiredTransactions(t *testing.T) {
 	reject := func(key *secp256k1.PrivKey, msgs ...sdk.Msg) {
 		t.Helper()
 		raw := signed(key, msgs...)
-		decoded, err := cfg.TxConfig.TxDecoder()(raw)
-		require.NoError(t, err)
-		require.Len(t, decoded.GetMsgs(), len(msgs))
+		archive.checkQueries(t, queries, raw, msgs)
+		// BaseApp sets GasWanted to the signed gas limit only after running ante.
 		check := app.CheckTx(abci.RequestCheckTx{Tx: raw})
 		require.Equal(t, sdkerrors.ErrNotSupported.ABCICode(), check.Code, check.Log)
+		require.Zero(t, check.GasWanted)
 		deliver := app.DeliverTx(abci.RequestDeliverTx{Tx: raw})
 		require.Equal(t, sdkerrors.ErrNotSupported.ABCICode(), deliver.Code, deliver.Log)
+		require.Zero(t, deliver.GasWanted)
 	}
 
 	// v0.28.2 request bytes for this signer, decoded independently of the
@@ -99,8 +110,12 @@ func TestRetiredTransactions(t *testing.T) {
 		require.NoError(t, err)
 		var msg sdk.Msg
 		require.NoError(t, app.appCodec.UnpackAny(&codectypes.Any{TypeUrl: url, Value: bz}, &msg))
+		repacked, err := codectypes.NewAnyWithValue(msg)
+		require.NoError(t, err)
+		require.Equal(t, bz, repacked.Value, url)
 		require.Equal(t, []sdk.AccAddress{owner}, msg.GetSigners())
-		require.Nil(t, app.MsgServiceRouter().Handler(msg))
+		require.Nil(t, app.MsgServiceRouter().Handler(msg), url)
+		require.ErrorIs(t, msg.ValidateBasic(), sdkerrors.ErrNotSupported, url)
 		var response tx.MsgResponse
 		require.NoError(t, app.appCodec.UnpackAny(&codectypes.Any{TypeUrl: url + "Response"}, &response))
 		require.NotNil(t, response)
@@ -131,9 +146,22 @@ func TestRetiredTransactions(t *testing.T) {
 	checkRetired("liquid", "MsgMintDerivative", mint)
 	checkRetired("router", "MsgMintDeposit", mint)
 	checkRetired("router", "MsgDelegateMintDeposit", mint)
-	for _, addr := range []sdk.AccAddress{owner, grantee} {
-		require.Equal(t, funds, app.bankKeeper.GetAllBalances(ctx, addr))
-		require.Zero(t, app.accountKeeper.GetAccount(ctx, addr).GetSequence())
+
+	// Every Kava message with no handler needs a case above. This also catches
+	// a service allowlist that accidentally drops a live route.
+	var unhandled []string
+	for _, url := range app.interfaceRegistry.ListImplementations(sdk.MsgInterfaceProtoName) {
+		if strings.HasPrefix(url, "/kava.") && app.MsgServiceRouter().HandlerByTypeURL(url) == nil {
+			unhandled = append(unhandled, url)
+		}
+	}
+	require.ElementsMatch(t, retired, unhandled)
+
+	for _, state := range []sdk.Context{ctx, app.NewContext(true, ctx.BlockHeader())} {
+		for _, addr := range []sdk.AccAddress{owner, grantee} {
+			require.Equal(t, funds, app.bankKeeper.GetAllBalances(state, addr))
+			require.Zero(t, app.accountKeeper.GetAccount(state, addr).GetSequence())
+		}
 	}
 	requireRetiredIncentive(t, &app.App, ctx)
 
@@ -170,4 +198,48 @@ func TestRetiredTransactions(t *testing.T) {
 	require.Zero(t, res.Code, res.Log)
 	actual, _ := app.authzKeeper.GetAuthorization(ctx, grantee, owner, send.MsgTypeURL())
 	require.Equal(t, send, actual)
+}
+
+// Supply a one-transaction block from CometBFT. Queries go through the app's
+// registered SDK services, including protobuf response decoding on the client.
+type retiredTxArchive struct {
+	client.TendermintRPC
+	result   core.ResultTx
+	registry codectypes.InterfaceRegistry
+}
+
+func (a *retiredTxArchive) Block(context.Context, *int64) (*core.ResultBlock, error) {
+	block := cmt.MakeBlock(a.result.Height, cmt.Txs{a.result.Tx}, &cmt.Commit{}, nil)
+	return &core.ResultBlock{Block: block}, nil
+}
+
+func (a *retiredTxArchive) Tx(context.Context, []byte, bool) (*core.ResultTx, error) {
+	return &a.result, nil
+}
+
+func (a *retiredTxArchive) TxSearch(context.Context, string, bool, *int, *int, string) (*core.ResultTxSearch, error) {
+	return &core.ResultTxSearch{Txs: []*core.ResultTx{&a.result}, TotalCount: 1}, nil
+}
+
+func (a *retiredTxArchive) checkQueries(t *testing.T, queries tx.ServiceClient, raw cmt.Tx, msgs []sdk.Msg) {
+	t.Helper()
+	a.result.Tx, a.result.Hash = raw, raw.Hash()
+	ctx := t.Context()
+	decoded, err := queries.TxDecode(ctx, &tx.TxDecodeRequest{TxBytes: raw})
+	require.NoError(t, err)
+	found, err := queries.GetTx(ctx, &tx.GetTxRequest{Hash: a.result.Hash.String()})
+	require.NoError(t, err)
+	events := []string{fmt.Sprintf("tx.height=%d", a.result.Height)}
+	search, err := queries.GetTxsEvent(ctx, &tx.GetTxsEventRequest{Events: events})
+	require.NoError(t, err)
+	require.Len(t, search.Txs, 1)
+	block, err := queries.GetBlockWithTxs(ctx, &tx.GetBlockWithTxsRequest{Height: a.result.Height})
+	require.NoError(t, err)
+	require.Equal(t, [][]byte{raw}, block.Block.Data.Txs)
+	require.Len(t, block.Txs, 1)
+	for _, got := range []*tx.Tx{decoded.Tx, found.Tx, search.Txs[0], block.Txs[0]} {
+		require.NotNil(t, got)
+		require.NoError(t, got.UnpackInterfaces(a.registry))
+		require.Equal(t, msgs, got.GetMsgs())
+	}
 }
