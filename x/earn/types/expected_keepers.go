@@ -16,6 +16,7 @@ type AccountKeeper interface {
 
 // BankKeeper defines the expected interface needed to pay withdrawals.
 type BankKeeper interface {
+	GetBalance(ctx sdk.Context, addr sdk.AccAddress, denom string) sdk.Coin
 	SendCoinsFromModuleToModule(ctx sdk.Context, senderModule, recipientModule string, amt sdk.Coins) error
 	SendCoinsFromModuleToAccount(ctx sdk.Context, senderModule string, recipientAddr sdk.AccAddress, amt sdk.Coins) error
 }
@@ -37,7 +38,8 @@ type LiquidKeeper interface {
 type HardKeeper interface {
 	Withdraw(ctx sdk.Context, depositor sdk.AccAddress, coins sdk.Coins) error
 
-	GetSyncedDeposit(ctx sdk.Context, depositor sdk.AccAddress) (hardtypes.Deposit, bool)
+	SyncSupplyInterest(ctx sdk.Context, depositor sdk.AccAddress)
+	GetDeposit(ctx sdk.Context, depositor sdk.AccAddress) (hardtypes.Deposit, bool)
 }
 
 // SavingsKeeper defines the expected interface needed for the savings strategy.
