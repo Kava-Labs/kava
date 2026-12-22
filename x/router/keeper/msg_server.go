@@ -81,7 +81,7 @@ func (m msgServer) withdrawBurn(ctx sdk.Context, from, validator string, amount 
 		}
 		ctx.EventManager().EmitEvent(sdk.NewEvent(
 			stakingtypes.EventTypeUnbond,
-			sdk.NewAttribute(stakingtypes.AttributeKeyValidator, validator),
+			sdk.NewAttribute(stakingtypes.AttributeKeyValidator, val.String()),
 			sdk.NewAttribute(sdk.AttributeKeyAmount, amount.String()),
 			sdk.NewAttribute(stakingtypes.AttributeKeyCompletionTime, completionTime.Format(time.RFC3339)),
 			sdk.NewAttribute(types.AttributeKeyUnbondingAmount, sdk.NewCoin(amount.Denom, increase).String()),

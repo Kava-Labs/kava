@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -108,35 +109,53 @@ func (u protocolUser) simulateExit(t *testing.T, app *App, ctx sdk.Context, msg 
 	res := app.DeliverTx(abci.RequestDeliverTx{Tx: tx})
 	require.Zero(t, res.Code, res.Log)
 	attributes := func(events []abci.Event, kind string) map[string]string {
-		fields := map[string]string{}
+		t.Helper()
+		var fields map[string]string
 		for _, event := range events {
 			if event.Type != kind {
 				continue
 			}
+			require.Nil(t, fields, "duplicate %s event", kind)
+			fields = make(map[string]string)
 			for _, attr := range event.Attributes {
 				if attr.Key != staking.AttributeKeyCompletionTime {
+					require.NotContains(t, fields, attr.Key, kind)
 					fields[attr.Key] = attr.Value
 				}
 			}
 		}
 		return fields
 	}
-	kinds := []string{earn.EventTypeVaultWithdraw, liquid.EventTypeBurnDerivative}
-	if _, unbond := msg.(*router.MsgWithdrawBurnUndelegate); unbond {
-		kinds = append(kinds, staking.EventTypeUnbond)
-	}
-	for _, kind := range kinds {
+	check := func(kind, key, want string) {
+		t.Helper()
 		preview := attributes(sim.Events, kind)
-		require.NotEmpty(t, preview, kind)
+		require.Equal(t, want, preview[key], kind)
 		require.Equal(t, preview, attributes(res.Events, kind), kind)
+	}
+	denom := app.liquidKeeper.GetLiquidStakingTokenDenom(u.validator)
+	check(earn.EventTypeVaultWithdraw, earn.AttributeKeyVaultDenom, denom)
+	check(liquid.EventTypeBurnDerivative, liquid.AttributeKeyValidator, u.validator.String())
+	if _, unbond := msg.(*router.MsgWithdrawBurnUndelegate); unbond {
+		check(staking.EventTypeUnbond, staking.AttributeKeyValidator, u.validator.String())
+	} else {
+		require.Nil(t, attributes(sim.Events, staking.EventTypeUnbond))
+		require.Nil(t, attributes(res.Events, staking.EventTypeUnbond))
 	}
 }
 
 // Exhaust both validators in the same evolving state. Each holder must get
 // the same entitlement whether they redeem first or last.
 func TestBKAVASequentialRedemption(t *testing.T) {
-	for _, order := range []string{"alice-first", "bob-first"} {
-		t.Run(order, func(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		bobFirst  bool
+		uppercase bool
+	}{
+		{name: "alice-first"},
+		{name: "bob-first", bobFirst: true},
+		{name: "bob-first-uppercase", bobFirst: true, uppercase: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			genesis := internalTestnetGenesis(t)
 			config := MakeEncodingConfig()
 			withApp := newProtocolAppRunner(t, genesis.ChainID, config)
@@ -162,7 +181,7 @@ func TestBKAVASequentialRedemption(t *testing.T) {
 				bob := protocolUser{key: secp256k1.GenPrivKeyFromSecret([]byte("Bob")), addr: f.bob,
 					validator: first, txConfig: config.TxConfig, fee: f.alice.fee}
 				users = []protocolUser{f.alice, bob}
-				if order == "bob-first" {
+				if tc.bobFirst {
 					users[0], users[1] = users[1], users[0]
 				}
 
@@ -185,7 +204,11 @@ func TestBKAVASequentialRedemption(t *testing.T) {
 					ctx = nextProtocolBlock(t, app, &header, votes)
 					want := ukava(5_000_000)
 					if user.addr.Equals(f.bob) {
-						user.simulateExit(t, app, ctx, router.NewMsgWithdrawBurnUndelegate(user.addr, first, want))
+						msg := router.NewMsgWithdrawBurnUndelegate(user.addr, first, want)
+						if tc.uppercase {
+							msg.Validator = strings.ToUpper(msg.Validator)
+						}
+						user.simulateExit(t, app, ctx, msg)
 					} else {
 						user.simulateExit(t, app, ctx, router.NewMsgWithdrawBurn(user.addr, first, ukava(10_000_000)))
 						withdraw := savings.NewMsgWithdraw(user.addr, sdk.NewCoins(f.coin(4)))
