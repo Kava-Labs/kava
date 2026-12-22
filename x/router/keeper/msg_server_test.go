@@ -2,6 +2,7 @@ package keeper_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,6 +72,8 @@ func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_Events() {
 		// in this setup where the validator is not slashed, the derivative amount is equal to the staked balance
 		suite.NewBondCoin(delegated.Amount),
 	)
+	msg.Validator = strings.ToUpper(msg.Validator)
+	suite.Require().NoError(msg.ValidateBasic())
 	_, err := suite.msgServer.WithdrawBurnUndelegate(sdk.WrapSDKContext(suite.Ctx), msg)
 	suite.Require().NoError(err)
 
@@ -85,7 +88,7 @@ func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_Events() {
 	suite.EventsContains(suite.Ctx.EventManager().Events(),
 		sdk.NewEvent(
 			stakingtypes.EventTypeUnbond,
-			sdk.NewAttribute(stakingtypes.AttributeKeyValidator, msg.Validator),
+			sdk.NewAttribute(stakingtypes.AttributeKeyValidator, valAddr.String()),
 			sdk.NewAttribute(sdk.AttributeKeyAmount, msg.Amount.String()),
 			sdk.NewAttribute(stakingtypes.AttributeKeyCompletionTime, completionTime.Format(time.RFC3339)),
 			sdk.NewAttribute(types.AttributeKeyUnbondingAmount, msg.Amount.String()),
