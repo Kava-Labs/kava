@@ -16,52 +16,74 @@ import (
 // A validator cannot reduce self delegated shares below its min self delegation.
 // Attempting to transfer zero shares will error.
 func (k Keeper) TransferDelegation(ctx sdk.Context, valAddr sdk.ValAddress, fromDelegator, toDelegator sdk.AccAddress, shares sdk.Dec) (sdk.Dec, error) {
+	ctx, commit := ctx.CacheContext()
+	received, err := k.transferDelegation(ctx, valAddr, fromDelegator, toDelegator, shares)
+	if err != nil {
+		return sdk.Dec{}, err
+	}
+	commit()
+	return received.shares, nil
+}
+
+// The staking keeper exchanges shares for whole tokens and back. Neither
+// received quantity can be inferred from the number of shares surrendered.
+type delegationTransfer struct {
+	tokens sdk.Coin
+	shares sdk.Dec
+}
+
+func (k Keeper) transferDelegation(
+	ctx sdk.Context, valAddr sdk.ValAddress, fromDelegator, toDelegator sdk.AccAddress, shares sdk.Dec,
+) (delegationTransfer, error) {
 	// Redelegations link a delegation to it's previous validator so slashes are propagated to the new validator.
 	// If the delegation is transferred to a new owner, the redelegation object must be updated.
 	// For expediency all transfers with redelegations are blocked.
 	if k.stakingKeeper.HasReceivingRedelegation(ctx, fromDelegator, valAddr) {
-		return sdk.Dec{}, types.ErrRedelegationsNotCompleted
+		return delegationTransfer{}, types.ErrRedelegationsNotCompleted
 	}
 
 	if shares.IsNil() || shares.LT(sdk.ZeroDec()) {
-		return sdk.Dec{}, errorsmod.Wrap(types.ErrUntransferableShares, "nil or negative shares")
+		return delegationTransfer{}, errorsmod.Wrap(types.ErrUntransferableShares, "nil or negative shares")
 	}
 	if shares.Equal(sdk.ZeroDec()) {
 		// Block 0 transfers to reduce edge cases.
-		return sdk.Dec{}, errorsmod.Wrap(types.ErrUntransferableShares, "zero shares")
+		return delegationTransfer{}, errorsmod.Wrap(types.ErrUntransferableShares, "zero shares")
 	}
 
 	fromDelegation, found := k.stakingKeeper.GetDelegation(ctx, fromDelegator, valAddr)
 	if !found {
-		return sdk.Dec{}, types.ErrNoDelegatorForAddress
+		return delegationTransfer{}, types.ErrNoDelegatorForAddress
 	}
 	validator, found := k.stakingKeeper.GetValidator(ctx, valAddr)
 	if !found {
-		return sdk.Dec{}, types.ErrNoValidatorFound
+		return delegationTransfer{}, types.ErrNoValidatorFound
 	}
 	// Prevent validators from reducing their self delegation below the min.
 	isValidatorOperator := fromDelegator.Equals(valAddr)
 	if isValidatorOperator {
 		if isBelowMinSelfDelegation(validator, fromDelegation.Shares.Sub(shares)) {
-			return sdk.Dec{}, types.ErrSelfDelegationBelowMinimum
+			return delegationTransfer{}, types.ErrSelfDelegationBelowMinimum
 		}
 	}
 
 	returnAmount, err := k.fastUndelegate(ctx, valAddr, fromDelegator, shares)
 	if err != nil {
-		return sdk.Dec{}, err
+		return delegationTransfer{}, err
 	}
-	returnCoins := sdk.NewCoins(sdk.NewCoin(k.stakingKeeper.BondDenom(ctx), returnAmount))
+	tokens := sdk.NewCoin(k.stakingKeeper.BondDenom(ctx), returnAmount)
 
-	if err := k.bankKeeper.SendCoins(ctx, fromDelegator, toDelegator, returnCoins); err != nil {
-		return sdk.Dec{}, err
+	if err := k.bankKeeper.SendCoins(ctx, fromDelegator, toDelegator, sdk.NewCoins(tokens)); err != nil {
+		return delegationTransfer{}, errorsmod.Wrap(err, "send staking tokens to delegator")
 	}
 	receivedShares, err := k.delegateFromAccount(ctx, valAddr, toDelegator, returnAmount)
 	if err != nil {
-		return sdk.Dec{}, err
+		return delegationTransfer{}, err
+	}
+	if !receivedShares.IsPositive() {
+		return delegationTransfer{}, errorsmod.Wrap(types.ErrUntransferableShares, "bKAVA burn would return zero shares")
 	}
 
-	return receivedShares, nil
+	return delegationTransfer{tokens: tokens, shares: receivedShares}, nil
 }
 
 // isBelowMinSelfDelegation check if the supplied shares, converted to tokens, are under the validator's min_self_delegation.
@@ -80,12 +102,15 @@ func (k Keeper) fastUndelegate(ctx sdk.Context, valAddr sdk.ValAddress, delegato
 	if err != nil {
 		return sdkmath.Int{}, err
 	}
+	if !returnAmount.IsPositive() {
+		return sdkmath.Int{}, errorsmod.Wrap(types.ErrUntransferableShares, "bKAVA burn would return zero tokens")
+	}
 	returnCoins := sdk.NewCoins(sdk.NewCoin(k.stakingKeeper.BondDenom(ctx), returnAmount))
 
 	// transfer the validator tokens to the not bonded pool
 	if validator.IsBonded() {
 		if err := k.bankKeeper.SendCoinsFromModuleToModule(ctx, stakingtypes.BondedPoolName, stakingtypes.NotBondedPoolName, returnCoins); err != nil {
-			panic(err)
+			return sdkmath.Int{}, errorsmod.Wrap(err, "transfer from bonded pool")
 		}
 	}
 

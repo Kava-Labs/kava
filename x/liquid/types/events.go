@@ -7,4 +7,6 @@ const (
 	AttributeKeyDelegator         = "delegator"
 	AttributeKeyValidator         = "validator"
 	AttributeKeySharesTransferred = "shares_transferred"
+	AttributeKeySharesReceived    = "shares_received"
+	AttributeKeyDelegatedAmount   = "delegated_amount"
 )

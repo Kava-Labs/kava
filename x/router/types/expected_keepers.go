@@ -4,11 +4,15 @@ import (
 	"time"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	earntypes "github.com/kava-labs/kava/x/earn/types"
 )
 
 type StakingKeeper interface {
+	GetUnbondingDelegation(
+		ctx sdk.Context, delAddr sdk.AccAddress, valAddr sdk.ValAddress,
+	) (stakingtypes.UnbondingDelegation, bool)
 	Undelegate(
 		ctx sdk.Context, delAddr sdk.AccAddress, valAddr sdk.ValAddress, sharesAmount sdk.Dec,
 	) (time.Time, error)

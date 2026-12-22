@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	errorsmod "cosmossdk.io/errors"
+	sdkmath "cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
@@ -26,89 +28,79 @@ var _ types.MsgServer = (*msgServer)(nil)
 
 // WithdrawBurn removes staking derivatives from an earn vault and converts them back to a staking delegation.
 func (m msgServer) WithdrawBurn(goCtx context.Context, msg *types.MsgWithdrawBurn) (*types.MsgWithdrawBurnResponse, error) {
-	ctx := sdk.UnwrapSDKContext(goCtx)
-
-	depositor, err := sdk.AccAddressFromBech32(msg.From)
-	if err != nil {
+	if err := m.withdrawBurn(sdk.UnwrapSDKContext(goCtx), msg.From, msg.Validator, msg.Amount, false); err != nil {
 		return nil, err
 	}
-	val, err := sdk.ValAddressFromBech32(msg.Validator)
-	if err != nil {
-		return nil, err
-	}
-
-	tokenAmount, err := m.keeper.liquidKeeper.DerivativeFromTokens(ctx, val, msg.Amount)
-	if err != nil {
-		return nil, err
-	}
-
-	withdrawnAmount, err := m.keeper.earnKeeper.Withdraw(ctx, depositor, tokenAmount, earntypes.STRATEGY_TYPE_SAVINGS)
-	if err != nil {
-		return nil, err
-	}
-
-	_, err = m.keeper.liquidKeeper.BurnDerivative(ctx, depositor, val, withdrawnAmount)
-	if err != nil {
-		return nil, err
-	}
-
-	ctx.EventManager().EmitEvent(
-		sdk.NewEvent(
-			sdk.EventTypeMessage,
-			sdk.NewAttribute(sdk.AttributeKeyModule, types.ModuleName),
-			sdk.NewAttribute(sdk.AttributeKeySender, depositor.String()),
-		),
-	)
-
 	return &types.MsgWithdrawBurnResponse{}, nil
 }
 
 // WithdrawBurnUndelegate removes staking derivatives from an earn vault, converts them to a staking delegation,
 // then undelegates them from their validator.
 func (m msgServer) WithdrawBurnUndelegate(goCtx context.Context, msg *types.MsgWithdrawBurnUndelegate) (*types.MsgWithdrawBurnUndelegateResponse, error) {
-	ctx := sdk.UnwrapSDKContext(goCtx)
-
-	depositor, err := sdk.AccAddressFromBech32(msg.From)
-	if err != nil {
+	if err := m.withdrawBurn(sdk.UnwrapSDKContext(goCtx), msg.From, msg.Validator, msg.Amount, true); err != nil {
 		return nil, err
 	}
-	val, err := sdk.ValAddressFromBech32(msg.Validator)
+	return &types.MsgWithdrawBurnUndelegateResponse{}, nil
+}
+
+func (m msgServer) withdrawBurn(ctx sdk.Context, from, validator string, amount sdk.Coin, undelegate bool) error {
+	depositor, err := sdk.AccAddressFromBech32(from)
 	if err != nil {
-		return nil, err
+		return errorsmod.Wrap(err, "invalid depositor")
+	}
+	val, err := sdk.ValAddressFromBech32(validator)
+	if err != nil {
+		return errorsmod.Wrap(err, "invalid validator")
+	}
+	tokenAmount, err := m.keeper.liquidKeeper.DerivativeFromTokens(ctx, val, amount)
+	if err != nil {
+		return errorsmod.Wrap(err, "convert staking tokens to bKAVA")
 	}
 
-	tokenAmount, err := m.keeper.liquidKeeper.DerivativeFromTokens(ctx, val, msg.Amount)
-	if err != nil {
-		return nil, err
-	}
-
+	// A failed burn or unbond must also undo the Earn withdrawal.
+	ctx, commit := ctx.CacheContext()
 	withdrawnAmount, err := m.keeper.earnKeeper.Withdraw(ctx, depositor, tokenAmount, earntypes.STRATEGY_TYPE_SAVINGS)
 	if err != nil {
-		return nil, err
+		return errorsmod.Wrap(err, "withdraw bKAVA from Earn")
 	}
-
-	sharesReturned, err := m.keeper.liquidKeeper.BurnDerivative(ctx, depositor, val, withdrawnAmount)
+	shares, err := m.keeper.liquidKeeper.BurnDerivative(ctx, depositor, val, withdrawnAmount)
 	if err != nil {
-		return nil, err
+		return errorsmod.Wrap(err, "burn bKAVA")
 	}
-
-	completionTime, err := m.keeper.stakingKeeper.Undelegate(ctx, depositor, val, sharesReturned)
-	if err != nil {
-		return nil, err
-	}
-
-	ctx.EventManager().EmitEvents(sdk.Events{
-		sdk.NewEvent(
+	if undelegate {
+		before := m.unbondingBalance(ctx, depositor, val)
+		completionTime, err := m.keeper.stakingKeeper.Undelegate(ctx, depositor, val, shares)
+		if err != nil {
+			return errorsmod.Wrap(err, "undelegate restored shares")
+		}
+		// Staking can round positive shares to zero and can merge entries
+		// created in the same block. Measure the actual increase.
+		increase := m.unbondingBalance(ctx, depositor, val).Sub(before)
+		if !increase.IsPositive() {
+			return types.ErrZeroUnbondingAmount
+		}
+		ctx.EventManager().EmitEvent(sdk.NewEvent(
 			stakingtypes.EventTypeUnbond,
-			sdk.NewAttribute(stakingtypes.AttributeKeyValidator, val.String()),
-			sdk.NewAttribute(sdk.AttributeKeyAmount, msg.Amount.String()),
+			sdk.NewAttribute(stakingtypes.AttributeKeyValidator, validator),
+			sdk.NewAttribute(sdk.AttributeKeyAmount, amount.String()),
 			sdk.NewAttribute(stakingtypes.AttributeKeyCompletionTime, completionTime.Format(time.RFC3339)),
-		),
-		sdk.NewEvent(
-			sdk.EventTypeMessage,
-			sdk.NewAttribute(sdk.AttributeKeyModule, types.ModuleName),
-			sdk.NewAttribute(sdk.AttributeKeySender, depositor.String()),
-		),
-	})
-	return &types.MsgWithdrawBurnUndelegateResponse{}, nil
+			sdk.NewAttribute(types.AttributeKeyUnbondingAmount, sdk.NewCoin(amount.Denom, increase).String()),
+		))
+	}
+	ctx.EventManager().EmitEvent(sdk.NewEvent(
+		sdk.EventTypeMessage,
+		sdk.NewAttribute(sdk.AttributeKeyModule, types.ModuleName),
+		sdk.NewAttribute(sdk.AttributeKeySender, depositor.String()),
+	))
+	commit()
+	return nil
+}
+
+func (m msgServer) unbondingBalance(ctx sdk.Context, depositor sdk.AccAddress, val sdk.ValAddress) sdkmath.Int {
+	ubd, _ := m.keeper.stakingKeeper.GetUnbondingDelegation(ctx, depositor, val)
+	total := sdkmath.ZeroInt()
+	for _, entry := range ubd.Entries {
+		total = total.Add(entry.Balance)
+	}
+	return total
 }

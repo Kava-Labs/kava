@@ -264,3 +264,26 @@ func (suite *withdrawTestSuite) TestWithdraw_bKava() {
 		"should be able to withdraw bkava derivative denom from bkava vault",
 	)
 }
+
+func (suite *withdrawTestSuite) TestWithdraw_RejectZeroBKAVA() {
+	suite.CreateVault("bkava", types.StrategyTypes{types.STRATEGY_TYPE_SAVINGS}, false, nil)
+	denom := testutil.TestBkavaDenoms[0]
+	coin := sdk.NewInt64Coin(denom, 1)
+	owner := suite.CreateAccount(sdk.NewCoins(coin.Add(coin)), 0).GetAddress()
+	suite.SeedPosition(owner, coin.Add(coin))
+	// With three assets backing two shares, a one-unit request converts
+	// to 0.666666666666666666 shares and back to zero whole assets.
+	suite.Require().NoError(suite.App.FundModuleAccount(suite.Ctx, types.ModuleName, sdk.NewCoins(coin)))
+	testutil.SeedSavingsBacking(suite.T(), suite.App, suite.Ctx, sdk.NewCoins(coin))
+	suite.Ctx = suite.Ctx.WithEventManager(sdk.NewEventManager())
+	_, err := suite.Keeper.Withdraw(suite.Ctx, owner, coin, types.STRATEGY_TYPE_SAVINGS)
+	suite.Require().ErrorIs(err, types.ErrInsufficientAmount)
+	suite.Empty(suite.Ctx.EventManager().Events())
+	suite.AccountBalanceEqual(owner, sdk.NewCoins())
+	shares, found := suite.Keeper.GetVaultAccountShares(suite.Ctx, owner)
+	suite.Require().True(found)
+	suite.Equal(sdk.NewDec(2), shares.AmountOf(denom))
+	paid, err := suite.Keeper.Withdraw(suite.Ctx, owner, sdk.NewInt64Coin(denom, 3), types.STRATEGY_TYPE_SAVINGS)
+	suite.Require().NoError(err)
+	suite.Equal(sdk.NewInt64Coin(denom, 3), paid)
+}

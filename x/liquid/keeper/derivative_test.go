@@ -90,7 +90,10 @@ func (suite *KeeperTestSuite) TestBurnDerivative() {
 
 			suite.Require().ErrorIs(err, tc.expectedErr)
 			if tc.expectedErr != nil {
-				// if an error is expected, state should be reverted so don't need to test state is unchanged
+				suite.AccountBalanceEqual(user, sdk.NewCoins(tc.balance))
+				suite.AccountBalanceEqual(moduleAccAddress, modBalance)
+				suite.DelegationSharesEqual(valAddr, moduleAccAddress, sdk.NewDecFromInt(tc.moduleDelegation))
+				suite.DelegationSharesEqual(valAddr, user, sdk.ZeroDec())
 				return
 			}
 
@@ -107,6 +110,8 @@ func (suite *KeeperTestSuite) TestBurnDerivative() {
 				sdk.NewAttribute(types.AttributeKeyValidator, valAddr.String()),
 				sdk.NewAttribute(sdk.AttributeKeyAmount, tc.burnAmount.String()),
 				sdk.NewAttribute(types.AttributeKeySharesTransferred, sharesTransferred.String()),
+				sdk.NewAttribute(types.AttributeKeySharesReceived, sharesTransferred.String()),
+				sdk.NewAttribute(types.AttributeKeyDelegatedAmount, suite.NewBondCoin(tc.burnAmount.Amount).String()),
 			))
 		})
 	}
@@ -465,4 +470,36 @@ func (suite *KeeperTestSuite) TestDerivativeFromTokens() {
 	suite.NoError(err)
 	expected := sdk.NewCoin(fmt.Sprintf("bkava-%s", valAddr), initialBalance)
 	suite.Equal(expected, derivatives)
+}
+
+// Removing the last delegation from an unbonded validator also removes the
+// validator. The attempted re-delegation must leave both assets intact.
+func (suite *KeeperTestSuite) TestBurnLastUnbondedDelegation() {
+	_, addrs := app.GeneratePrivKeyAddressPairs(2)
+	validator, user := sdk.ValAddress(addrs[0]), addrs[1]
+	backer := authtypes.NewModuleAddress(types.ModuleAccountName)
+	denom := suite.Keeper.GetLiquidStakingTokenDenom(validator)
+	balance := c(denom, 3)
+	suite.CreateAccountWithAddress(addrs[0], suite.NewBondCoins(i(1e6)))
+	suite.CreateAccountWithAddress(user, sdk.NewCoins(balance))
+	suite.CreateNewUnbondedValidator(validator, i(1e6))
+	suite.AddCoinsToModule(types.ModuleAccountName, suite.NewBondCoins(i(3)))
+	suite.CreateDelegation(validator, backer, i(3))
+	_, err := suite.StakingKeeper.Undelegate(suite.Ctx, addrs[0], validator, sdk.NewDec(1e6))
+	suite.Require().NoError(err)
+	before, found := suite.StakingKeeper.GetValidator(suite.Ctx, validator)
+	suite.Require().True(found)
+	suite.Require().True(before.IsUnbonded())
+	suite.Require().Equal(sdk.NewDec(3), before.DelegatorShares)
+	suite.Ctx = suite.Ctx.WithEventManager(sdk.NewEventManager())
+
+	_, err = suite.Keeper.BurnDerivative(suite.Ctx, user, validator, balance)
+	suite.Require().ErrorIs(err, types.ErrNoValidatorFound)
+	suite.Empty(suite.Ctx.EventManager().Events())
+	after, found := suite.StakingKeeper.GetValidator(suite.Ctx, validator)
+	suite.True(found)
+	suite.Equal(before, after)
+	suite.AccountBalanceEqual(user, sdk.NewCoins(balance))
+	suite.Equal(balance, suite.BankKeeper.GetSupply(suite.Ctx, denom))
+	suite.DelegationSharesEqual(validator, backer, sdk.NewDec(3))
 }

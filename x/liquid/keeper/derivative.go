@@ -32,13 +32,16 @@ func (k Keeper) BurnDerivative(ctx sdk.Context, delegatorAddr sdk.AccAddress, va
 		return sdk.Dec{}, errorsmod.Wrap(types.ErrInvalidDenom, "derivative denom does not match validator")
 	}
 
+	// The number of shares restored is only known after redelegating.
+	// Keep the burn and the transfer atomic even for direct keeper calls.
+	ctx, commit := ctx.CacheContext()
 	if err := k.burnCoins(ctx, delegatorAddr, sdk.NewCoins(amount)); err != nil {
 		return sdk.Dec{}, err
 	}
 
 	modAcc := k.accountKeeper.GetModuleAccount(ctx, types.ModuleAccountName)
 	shares := sdk.NewDecFromInt(amount.Amount)
-	receivedShares, err := k.TransferDelegation(ctx, valAddr, modAcc.GetAddress(), delegatorAddr, shares)
+	received, err := k.transferDelegation(ctx, valAddr, modAcc.GetAddress(), delegatorAddr, shares)
 	if err != nil {
 		return sdk.Dec{}, err
 	}
@@ -50,9 +53,12 @@ func (k Keeper) BurnDerivative(ctx sdk.Context, delegatorAddr sdk.AccAddress, va
 			sdk.NewAttribute(types.AttributeKeyValidator, valAddr.String()),
 			sdk.NewAttribute(sdk.AttributeKeyAmount, amount.String()),
 			sdk.NewAttribute(types.AttributeKeySharesTransferred, shares.String()),
+			sdk.NewAttribute(types.AttributeKeySharesReceived, received.shares.String()),
+			sdk.NewAttribute(types.AttributeKeyDelegatedAmount, received.tokens.String()),
 		),
 	)
-	return receivedShares, nil
+	commit()
+	return received.shares, nil
 }
 
 func (k Keeper) GetLiquidStakingTokenDenom(valAddr sdk.ValAddress) string {
