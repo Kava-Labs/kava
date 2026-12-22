@@ -233,19 +233,18 @@ func (suite *KeeperTestSuite) TestTransferDelegation_Shares() {
 			expectReceived: d("500000000.0"),
 		},
 		{
-			name: "zero shares received when transfer < 1 token",
+			name: "reject transfers worth less than one token",
 			createDelegations: func() (sdk.Dec, sdk.Dec, error) {
 				suite.CreateNewUnbondedValidator(valAddr, i(1e9))
 				fromDelegationShares := suite.CreateDelegation(valAddr, fromDelegator, i(1e9))
 				toDelegationShares := suite.CreateDelegation(valAddr, toDelegator, i(1e9))
 				staking.EndBlocker(suite.Ctx, suite.StakingKeeper)
-				// make 1 share worth more than 1 token
 				suite.SlashValidator(valAddr, d("0.05"))
 
 				return fromDelegationShares, toDelegationShares, nil
 			},
-			shares:         d("1.0"), // send 1 share (truncates to zero tokens)
-			expectReceived: d("0.0"),
+			shares:      d("1.0"), // send 1 share (truncates to zero tokens)
+			expectedErr: types.ErrUntransferableShares,
 		},
 	}
 	for _, tc := range testCases {
@@ -265,6 +264,8 @@ func (suite *KeeperTestSuite) TestTransferDelegation_Shares() {
 
 			if tc.expectedErr != nil {
 				suite.ErrorIs(err, tc.expectedErr)
+				suite.DelegationSharesEqual(valAddr, fromDelegator, fromDelegationShares)
+				suite.DelegationSharesEqual(valAddr, toDelegator, toDelegationShares)
 				return
 			}
 

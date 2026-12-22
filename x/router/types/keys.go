@@ -6,4 +6,6 @@ const (
 
 	// RouterKey top level router key
 	RouterKey = ModuleName
+
+	AttributeKeyUnbondingAmount = "unbonding_amount"
 )

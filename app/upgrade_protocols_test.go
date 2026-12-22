@@ -166,6 +166,11 @@ func (u protocolUser) deliver(t *testing.T, app *App, ctx sdk.Context, msgs ...s
 
 func (u protocolUser) tryDeliver(t *testing.T, app *App, ctx sdk.Context, msgs ...sdk.Msg) abci.ResponseDeliverTx {
 	t.Helper()
+	return app.DeliverTx(abci.RequestDeliverTx{Tx: u.signedTx(t, app, ctx, msgs...)})
+}
+
+func (u protocolUser) signedTx(t *testing.T, app *App, ctx sdk.Context, msgs ...sdk.Msg) []byte {
+	t.Helper()
 	acc := app.accountKeeper.GetAccount(ctx, u.addr)
 	rng := rand.New(rand.NewSource(1)) //nolint:gosec // The SDK uses this to generate a repeatable test memo.
 	tx, err := sims.GenSignedMockTx(rng, u.txConfig, msgs, sdk.NewCoins(u.fee), 8_000_000, ctx.ChainID(),
@@ -173,7 +178,7 @@ func (u protocolUser) tryDeliver(t *testing.T, app *App, ctx sdk.Context, msgs .
 	require.NoError(t, err)
 	bz, err := u.txConfig.TxEncoder()(tx)
 	require.NoError(t, err)
-	return app.DeliverTx(abci.RequestDeliverTx{Tx: bz})
+	return bz
 }
 
 func ukava(n int64) sdk.Coin { return sdk.NewInt64Coin("ukava", n) }

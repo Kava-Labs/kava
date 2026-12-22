@@ -66,6 +66,11 @@ func (k *Keeper) Withdraw(
 	if err != nil {
 		return sdk.Coin{}, fmt.Errorf("failed to convert shares to assets: %w", err)
 	}
+	// Rounding both conversions down can otherwise remove a holder's
+	// remaining shares as dust without returning any bKAVA.
+	if allowedVault.Denom == bkavaDenom && withdrawAmount.IsZero() {
+		return sdk.Coin{}, errorsmod.Wrap(types.ErrInsufficientAmount, "bKAVA withdrawal rounds to zero")
+	}
 
 	accountValue, err := k.GetVaultAccountValue(ctx, wantAmount.Denom, from)
 	if err != nil {

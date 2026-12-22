@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	errorsmod "cosmossdk.io/errors"
 	sdkmath "cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/x/staking"
@@ -15,6 +16,7 @@ import (
 	earntestutil "github.com/kava-labs/kava/x/earn/testutil"
 	earntypes "github.com/kava-labs/kava/x/earn/types"
 	liquidtestutil "github.com/kava-labs/kava/x/liquid/testutil"
+	liquidtypes "github.com/kava-labs/kava/x/liquid/types"
 	"github.com/kava-labs/kava/x/router/keeper"
 	"github.com/kava-labs/kava/x/router/testutil"
 	"github.com/kava-labs/kava/x/router/types"
@@ -86,6 +88,7 @@ func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_Events() {
 			sdk.NewAttribute(stakingtypes.AttributeKeyValidator, msg.Validator),
 			sdk.NewAttribute(sdk.AttributeKeyAmount, msg.Amount.String()),
 			sdk.NewAttribute(stakingtypes.AttributeKeyCompletionTime, completionTime.Format(time.RFC3339)),
+			sdk.NewAttribute(types.AttributeKeyUnbondingAmount, msg.Amount.String()),
 		),
 	)
 }
@@ -238,4 +241,79 @@ func (suite *msgServerTestSuite) seedVault(user sdk.AccAddress, validator sdk.Va
 	coin := liquidtestutil.SeedDerivative(suite.T(), suite.App, suite.Ctx, user, validator, tokens)
 	earntestutil.SeedPosition(suite.T(), suite.App, suite.Ctx, user, coin)
 	return coin
+}
+
+// Existing entries in the current block are combined by staking. A nonempty
+// unbonding delegation alone does not prove the latest exit paid anything.
+func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_RejectZeroIncrease() {
+	user, validator, balance := suite.setupDerivatives()
+	suite.SlashValidator(validator, sdk.MustNewDecFromStr("0.2"))
+	exit := func(amount int64) error {
+		msg := types.NewMsgWithdrawBurnUndelegate(user, validator, suite.NewBondCoin(sdkmath.NewInt(amount)))
+		_, err := suite.msgServer.WithdrawBurnUndelegate(sdk.WrapSDKContext(suite.Ctx), msg)
+		return errorsmod.Wrap(err, "withdraw and undelegate")
+	}
+
+	// 50 bKAVA convert exactly to 40 staking tokens.
+	suite.Require().NoError(exit(40))
+	previous, found := suite.StakingKeeper.GetUnbondingDelegation(suite.Ctx, user, validator)
+	suite.Require().True(found)
+	suite.Require().Len(previous.Entries, 1)
+	suite.Require().Equal(sdkmath.NewInt(40), previous.Entries[0].Balance)
+	remaining := balance.SubAmount(sdkmath.NewInt(50))
+	suite.Ctx = suite.Ctx.WithEventManager(sdk.NewEventManager())
+
+	// Burning two units restores a positive delegation for one token, but
+	// unbonding those fractional shares immediately rounds down to zero.
+	suite.Require().ErrorIs(exit(2), types.ErrZeroUnbondingAmount)
+	suite.Empty(suite.Ctx.EventManager().Events())
+	after, found := suite.StakingKeeper.GetUnbondingDelegation(suite.Ctx, user, validator)
+	suite.True(found)
+	suite.Equal(previous, after)
+	suite.VaultAccountValueEqual(user, remaining)
+	suite.Equal(remaining, suite.BankKeeper.GetSupply(suite.Ctx, remaining.Denom))
+}
+
+func (suite *msgServerTestSuite) TestWithdrawBurn_RejectZeroStake() {
+	user, validator, balance := suite.setupDerivatives()
+	suite.SlashValidator(validator, sdk.MustNewDecFromStr("0.2"))
+	suite.Ctx = suite.Ctx.WithEventManager(sdk.NewEventManager())
+	ctx := sdk.WrapSDKContext(suite.Ctx)
+	one := suite.NewBondCoin(sdkmath.OneInt())
+
+	_, err := suite.msgServer.WithdrawBurn(ctx, types.NewMsgWithdrawBurn(user, validator, one))
+	suite.Require().ErrorIs(err, liquidtypes.ErrUntransferableShares)
+	_, err = suite.msgServer.WithdrawBurnUndelegate(ctx, types.NewMsgWithdrawBurnUndelegate(user, validator, one))
+	suite.Require().ErrorIs(err, liquidtypes.ErrUntransferableShares)
+	suite.Empty(suite.Ctx.EventManager().Events())
+	suite.VaultAccountValueEqual(user, balance)
+	suite.Equal(balance, suite.BankKeeper.GetSupply(suite.Ctx, balance.Denom))
+	suite.DelegationSharesEqual(validator, user, sdk.ZeroDec())
+}
+
+func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_ActualAmounts() {
+	user, validator, balance := suite.setupDerivatives()
+	suite.SlashValidator(validator, sdk.MustNewDecFromStr("0.2"))
+	suite.Ctx = suite.Ctx.WithEventManager(sdk.NewEventManager())
+	requested := suite.NewBondCoin(sdkmath.NewInt(3))
+	msg := types.NewMsgWithdrawBurnUndelegate(user, validator, requested)
+	_, err := suite.msgServer.WithdrawBurnUndelegate(sdk.WrapSDKContext(suite.Ctx), msg)
+	suite.Require().NoError(err)
+
+	// The requested three tokens convert to three whole derivatives, which
+	// return two staking tokens. The public event must describe both.
+	ubd, found := suite.StakingKeeper.GetUnbondingDelegation(suite.Ctx, user, validator)
+	suite.Require().True(found)
+	suite.Require().Len(ubd.Entries, 1)
+	paid := suite.NewBondCoin(ubd.Entries[0].Balance)
+	suite.Equal(sdkmath.NewInt(2), paid.Amount)
+	burned := balance.Sub(suite.BankKeeper.GetSupply(suite.Ctx, balance.Denom))
+	suite.Equal(sdkmath.NewInt(3), burned.Amount)
+	suite.EventsContains(suite.Ctx.EventManager().Events(), sdk.NewEvent(
+		stakingtypes.EventTypeUnbond,
+		sdk.NewAttribute(stakingtypes.AttributeKeyValidator, msg.Validator),
+		sdk.NewAttribute(sdk.AttributeKeyAmount, requested.String()),
+		sdk.NewAttribute(stakingtypes.AttributeKeyCompletionTime, ubd.Entries[0].CompletionTime.Format(time.RFC3339)),
+		sdk.NewAttribute(types.AttributeKeyUnbondingAmount, paid.String()),
+	))
 }
