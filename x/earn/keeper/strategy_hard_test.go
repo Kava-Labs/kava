@@ -8,6 +8,7 @@ import (
 
 	"github.com/kava-labs/kava/x/earn/testutil"
 	"github.com/kava-labs/kava/x/earn/types"
+	hardtypes "github.com/kava-labs/kava/x/hard/types"
 
 	"github.com/stretchr/testify/suite"
 )
@@ -137,6 +138,41 @@ func (suite *strategyHardTestSuite) TestWithdraw_OnlyWithdrawOwnSupply() {
 	)
 }
 
+func (suite *strategyHardTestSuite) TestWithdraw_SyncedInterest() {
+	ctx := suite.Ctx
+	suite.CreateVault("usdx", types.StrategyTypes{types.STRATEGY_TYPE_HARD}, false, nil)
+	deposited := sdk.NewInt64Coin("usdx", 48)
+	owner := suite.CreateAccount(sdk.NewCoins(deposited), 0).GetAddress()
+	earn := suite.AccountKeeper.GetModuleAddress(types.ModuleName)
+	suite.HardKeeper.SetSupplyInterestFactor(ctx, "usdx", sdk.MustNewDecFromStr("1.08"))
+	suite.SeedPosition(owner, deposited)
+	suite.HardKeeper.SetSupplyInterestFactor(ctx, "usdx", sdk.MustNewDecFromStr("1.17"))
+	want := sdk.NewInt64Coin("usdx", 52)
+	suite.HardKeeper.SetSuppliedCoins(ctx, sdk.NewCoins(want))
+	interest := sdk.NewCoins(want.Sub(deposited))
+	suite.Require().NoError(suite.App.FundModuleAccount(ctx, hardtypes.ModuleAccountName, interest))
+
+	// 48 * 1.17 / 1.08 is 52. Dividing first would quote 51 and leave
+	// one unit in HARD after the last owner withdrew the quoted balance.
+	before, found := suite.HardKeeper.GetDeposit(ctx, earn)
+	suite.Require().True(found)
+	quote, err := suite.Keeper.GetVaultAccountValue(ctx, "usdx", owner)
+	suite.Require().NoError(err)
+	suite.Require().Equal(want, quote)
+	after, found := suite.HardKeeper.GetDeposit(ctx, earn)
+	suite.Require().True(found)
+	suite.Equal(before, after)
+
+	paid, err := suite.Keeper.Withdraw(ctx, owner, quote, types.STRATEGY_TYPE_HARD)
+	suite.Require().NoError(err)
+	suite.Equal(want, paid)
+	suite.AccountBalanceEqual(owner, sdk.NewCoins(want))
+	_, found = suite.HardKeeper.GetDeposit(ctx, earn)
+	suite.False(found)
+	_, found = suite.Keeper.GetVaultRecord(ctx, "usdx")
+	suite.False(found)
+}
+
 func (suite *strategyHardTestSuite) TestWithdraw_WithAccumulatedHard() {
 	vaultDenom := "usdx"
 	startBalance := sdk.NewInt64Coin(vaultDenom, 1000)
@@ -166,34 +202,23 @@ func (suite *strategyHardTestSuite) TestWithdraw_WithAccumulatedHard() {
 	suite.Require().NoError(err)
 	suite.Equal(depositAmount.AddAmount(sdkmath.NewInt(10)), accValue)
 
-	// Withdraw 100, 10 remaining
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc, depositAmount, types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
-
-	// Withdraw 100 again -- too much
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc, depositAmount, types.STRATEGY_TYPE_HARD)
-	suite.Require().Error(err)
-	suite.Require().ErrorIs(
-		err,
-		types.ErrInsufficientValue,
-		"cannot withdraw more than account value",
-	)
-
-	// Half of remaining 10, 5 remaining
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc, sdk.NewCoin(vaultDenom, sdkmath.NewInt(5)), types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
-
-	// Withdraw all
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc, sdk.NewCoin(vaultDenom, sdkmath.NewInt(5)), types.STRATEGY_TYPE_HARD)
-	suite.Require().NoError(err)
-
+	// Each call pays the requested amount. Rounding the share debit up
+	// leaves just under 10 units after the first partial withdrawal.
+	for _, n := range []int64{100, 5, 4} {
+		want := sdk.NewInt64Coin(vaultDenom, n)
+		paid, err := suite.Keeper.Withdraw(suite.Ctx, acc, want, types.STRATEGY_TYPE_HARD)
+		suite.Require().NoError(err)
+		suite.Equal(want, paid)
+	}
+	suite.AccountBalanceEqual(acc, sdk.NewCoins(sdk.NewInt64Coin(vaultDenom, 1009)))
+	_, err = suite.Keeper.Withdraw(suite.Ctx, acc, sdk.NewInt64Coin(vaultDenom, 1), types.STRATEGY_TYPE_HARD)
+	suite.Require().ErrorIs(err, types.ErrInsufficientValue)
 	accValue, err = suite.Keeper.GetVaultAccountValue(suite.Ctx, vaultDenom, acc)
-	suite.Require().Errorf(
-		err,
-		"account should be deleted when all shares withdrawn but has %s value still",
-		accValue,
-	)
-	suite.Require().Equal("account vault share record for usdx not found", err.Error())
+	suite.Require().NoError(err)
+	suite.True(accValue.IsZero())
+	other, err := suite.Keeper.GetVaultAccountValue(suite.Ctx, vaultDenom, acc2)
+	suite.Require().NoError(err)
+	suite.Equal(sdk.NewInt64Coin(vaultDenom, 110), other)
 }
 
 func (suite *strategyHardTestSuite) TestAccountShares() {
@@ -338,17 +363,19 @@ func (suite *strategyHardTestSuite) TestWithdraw_AccumulatedTruncated() {
 
 	accBal, err := suite.Keeper.GetVaultAccountValue(suite.Ctx, vaultDenom, acc1)
 	suite.Require().NoError(err)
-	suite.Equal(depositAmount.AddAmount(sdkmath.NewInt(5)), accBal, "acc1 should have 105 usdx")
+	suite.Equal(sdk.NewInt64Coin(vaultDenom, 105), accBal)
 
-	// 3. Withdraw all from acc1 - including accumulated amount
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc1, depositAmount.AddAmount(sdkmath.NewInt(5)), types.STRATEGY_TYPE_HARD)
+	// A full quote can still leave a fractional claim. The other owner
+	// must not inherit it as a result of this withdrawal.
+	paid, err := suite.Keeper.Withdraw(suite.Ctx, acc1, accBal, types.STRATEGY_TYPE_HARD)
 	suite.Require().NoError(err)
-
+	suite.Equal(accBal, paid)
 	acc1Shares, found = suite.Keeper.GetVaultAccountShares(suite.Ctx, acc1)
-	suite.Require().Falsef(found, "should have withdrawn entire shares but has %s", acc1Shares)
-
-	_, err = suite.Keeper.GetVaultAccountValue(suite.Ctx, vaultDenom, acc1)
-	suite.Require().Error(err)
+	suite.Require().True(found)
+	suite.Equal(sdk.MustNewDecFromStr("0.473933649289099526"), acc1Shares.AmountOf(vaultDenom))
+	other, err := suite.Keeper.GetVaultAccountValue(suite.Ctx, vaultDenom, acc2)
+	suite.Require().NoError(err)
+	suite.Equal(accBal, other)
 }
 
 func (suite *strategyHardTestSuite) TestWithdraw_ExpensiveShares() {

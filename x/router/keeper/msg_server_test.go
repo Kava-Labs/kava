@@ -96,7 +96,7 @@ func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_Events() {
 	)
 }
 
-func (suite *msgServerTestSuite) TestWithdrawBurn_TransferEntireBalance() {
+func (suite *msgServerTestSuite) TestWithdrawBurn_FullKAVAQuote() {
 	_, addrs := app.GeneratePrivKeyAddressPairs(5)
 	valAccAddr, user := addrs[0], addrs[1]
 	valAddr := sdk.ValAddress(valAccAddr)
@@ -142,15 +142,18 @@ func (suite *msgServerTestSuite) TestWithdrawBurn_TransferEntireBalance() {
 	_, err := suite.msgServer.WithdrawBurn(sdk.WrapSDKContext(suite.Ctx), msgWithdraw)
 	suite.Require().NoError(err)
 
-	// There should be no earn deposit left (earn removes dust amounts)
-	suite.VaultAccountSharesEqual(user, nil)
-	// All derivative coins should be converted to a delegation
+	// The full ukava quote can leave bKAVA in Earn after a slash.
+	suite.VaultAccountSharesEqual(user, earntypes.NewVaultShares(
+		earntypes.NewVaultShare(derivativeDenom, sdk.NewDec(3)),
+	))
+	suite.VaultAccountValueEqual(user, sdk.NewInt64Coin(derivativeDenom, 3))
+	// All withdrawn derivatives should be burned.
 	suite.AccountBalanceOfEqual(user, derivativeDenom, sdk.ZeroInt())
 	// The user should get back most of their original deposited balance
 	suite.DelegationBalanceInDeltaBelow(valAddr, user, sdkmath.NewInt(333_333_332), sdkmath.NewInt(2))
 }
 
-func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_TransferEntireBalance() {
+func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_FullKAVAQuote() {
 	_, addrs := app.GeneratePrivKeyAddressPairs(5)
 	valAccAddr, user := addrs[0], addrs[1]
 	valAddr := sdk.ValAddress(valAccAddr)
@@ -202,12 +205,15 @@ func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_TransferEntireBalanc
 	_, err := suite.msgServer.WithdrawBurnUndelegate(sdk.WrapSDKContext(suite.Ctx), msgWithdraw)
 	suite.Require().NoError(err)
 
-	// There should be no earn deposit left (earn removes dust amounts)
-	suite.VaultAccountSharesEqual(user, nil)
-	// All derivative coins should be converted to a delegation
+	// The full ukava quote can leave bKAVA in Earn after a slash.
+	suite.VaultAccountSharesEqual(user, earntypes.NewVaultShares(
+		earntypes.NewVaultShare(derivativeDenom, sdk.NewDec(2)),
+	))
+	suite.VaultAccountValueEqual(user, sdk.NewInt64Coin(derivativeDenom, 2))
+	// All withdrawn derivatives should be burned.
 	suite.AccountBalanceOfEqual(user, derivativeDenom, sdk.ZeroInt())
-	// There should be zero shares left because undelegate removes all created by burn.
-	suite.AccountBalanceOfEqual(user, derivativeDenom, sdk.ZeroInt())
+	// Undelegating removes all shares created by the burn.
+	suite.DelegationSharesEqual(valAddr, user, sdk.ZeroDec())
 	// User should have most of their original balance back in an unbonding delegation
 	suite.UnbondingDelegationInDeltaBelow(valAddr, user, userBalance, sdkmath.NewInt(2))
 }

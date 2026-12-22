@@ -2,8 +2,11 @@ package keeper
 
 import (
 	"fmt"
+	"math/big"
 
+	sdkmath "cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+
 	"github.com/kava-labs/kava/x/earn/types"
 )
 
@@ -61,22 +64,42 @@ func (k *Keeper) ConvertToAssets(ctx sdk.Context, share types.VaultShare) (sdk.C
 		return sdk.Coin{}, err
 	}
 
-	// percentOwnership := accShares / totalVaultShares
-	// accValue := totalValue * percentOwnership
-	// accValue := totalValue * accShares / totalVaultShares
-	// Division must be last to avoid rounding errors and properly truncate.
-	value := sdk.NewDecFromInt(totalValue.Amount).Mul(share.Amount).QuoTruncate(totalVaultShares.Amount)
-
-	return sdk.NewCoin(share.Denom, value.TruncateInt()), nil
+	supply := totalVaultShares.Amount
+	if !supply.IsPositive() || share.Amount.IsNegative() || share.Amount.GT(supply) {
+		return sdk.Coin{}, types.ErrInsufficientValue
+	}
+	// Both share counts use the same scale. The intermediate product may
+	// exceed the SDK decimal range even though the quotient fits in a coin.
+	value := new(big.Int).Mul(totalValue.Amount.BigInt(), share.Amount.BigInt())
+	value.Quo(value, supply.BigInt())
+	return sdk.NewCoin(share.Denom, sdkmath.NewIntFromBigInt(value)), nil
 }
 
-// ShareIsDust returns true if the share value is less than 1 coin
-func (k *Keeper) ShareIsDust(ctx sdk.Context, share types.VaultShare) (bool, error) {
-	coin, err := k.ConvertToAssets(ctx, share)
-	if err != nil {
-		return false, err
+// withdrawalShares rounds the cost of an exact asset withdrawal up to the
+// next representable share. This keeps the price of every remaining share
+// from decreasing. The amount paid is never rounded.
+func withdrawalShares(amount, assets sdkmath.Int, supply, owned sdk.Dec) (sdk.Dec, error) {
+	if !amount.IsPositive() || amount.GT(assets) || !supply.IsPositive() || owned.GT(supply) {
+		return sdk.Dec{}, types.ErrInsufficientValue
 	}
 
-	// Truncated int, becomes zero if < 1
-	return coin.IsZero(), nil
+	// Work in units of 10^-18 shares. Comparing the rounded debit to owned
+	// is equivalent to checking amount <= floor(assets * owned / supply).
+	total := supply.BigInt()
+	debit := new(big.Int).Mul(amount.BigInt(), total)
+	var remainder big.Int
+	debit.QuoRem(debit, assets.BigInt(), &remainder)
+	if remainder.Sign() != 0 {
+		// Rounding up costs (assets - remainder) / total extra asset units.
+		// Reject a cost of one or more, which could even leave assets
+		// behind after the last share is removed.
+		if new(big.Int).Sub(assets.BigInt(), &remainder).Cmp(total) >= 0 {
+			return sdk.Dec{}, types.ErrInsufficientAmount
+		}
+		debit.Add(debit, big.NewInt(1))
+	}
+	if debit.Cmp(owned.BigInt()) > 0 {
+		return sdk.Dec{}, types.ErrInsufficientValue
+	}
+	return sdk.NewDecFromBigIntWithPrec(debit, sdk.Precision), nil
 }

@@ -9,8 +9,8 @@ import (
 	"github.com/kava-labs/kava/x/earn/types"
 )
 
-// Withdraw removes the amount of supplied tokens from a vault and transfers it
-// back to the account.
+// Withdraw pays the requested vault assets and debits the minimum shares
+// that cover them at the pre-withdrawal price.
 func (k *Keeper) Withdraw(
 	ctx sdk.Context,
 	from sdk.AccAddress,
@@ -23,7 +23,7 @@ func (k *Keeper) Withdraw(
 		return sdk.Coin{}, types.ErrInvalidVaultDenom
 	}
 
-	if wantAmount.IsZero() {
+	if wantAmount.IsNil() || !wantAmount.IsPositive() {
 		return sdk.Coin{}, types.ErrInsufficientAmount
 	}
 
@@ -44,95 +44,42 @@ func (k *Keeper) Withdraw(
 		return sdk.Coin{}, types.ErrVaultShareRecordNotFound
 	}
 
-	withdrawShares, err := k.ConvertToShares(ctx, wantAmount)
-	if err != nil {
-		return sdk.Coin{}, fmt.Errorf("failed to convert assets to shares: %w", err)
-	}
-
-	accCurrentShares := vaultShareRecord.Shares.AmountOf(wantAmount.Denom)
-	// Check if account is not withdrawing more shares than they have
-	if accCurrentShares.LT(withdrawShares.Amount) {
-		return sdk.Coin{}, errorsmod.Wrapf(
-			types.ErrInsufficientValue,
-			"account has less %s vault shares than withdraw shares, %s < %s",
-			wantAmount.Denom,
-			accCurrentShares,
-			withdrawShares.Amount,
-		)
-	}
-
-	// Convert shares to amount to get truncated true share value
-	withdrawAmount, err := k.ConvertToAssets(ctx, withdrawShares)
-	if err != nil {
-		return sdk.Coin{}, fmt.Errorf("failed to convert shares to assets: %w", err)
-	}
-	// Rounding both conversions down can otherwise remove a holder's
-	// remaining shares as dust without returning any bKAVA.
-	if allowedVault.Denom == bkavaDenom && withdrawAmount.IsZero() {
-		return sdk.Coin{}, errorsmod.Wrap(types.ErrInsufficientAmount, "bKAVA withdrawal rounds to zero")
-	}
-
-	accountValue, err := k.GetVaultAccountValue(ctx, wantAmount.Denom, from)
-	if err != nil {
-		return sdk.Coin{}, fmt.Errorf("failed to get account value: %w", err)
-	}
-
-	// Check if withdrawAmount > account value
-	if withdrawAmount.Amount.GT(accountValue.Amount) {
-		return sdk.Coin{}, errorsmod.Wrapf(
-			types.ErrInsufficientValue,
-			"account has less %s vault value than withdraw amount, %s < %s",
-			withdrawAmount.Denom,
-			accountValue.Amount,
-			withdrawAmount.Amount,
-		)
-	}
-
-	// Get the strategy for the vault
-	strategy, err := k.GetStrategy(allowedVault.Strategies[0])
+	strategy, err := k.GetStrategy(withdrawStrategy)
 	if err != nil {
 		return sdk.Coin{}, err
 	}
+	ctx, commit := ctx.CacheContext()
+	assets, err := strategy.GetEstimatedTotalAssets(ctx, wantAmount.Denom)
+	if err != nil {
+		return sdk.Coin{}, fmt.Errorf("failed to get strategy assets: %w", err)
+	}
 
-	// Not necessary to check if amount denom is allowed for the strategy, as
-	// there would be no vault record if it weren't allowed.
+	owned := vaultShareRecord.Shares.AmountOf(wantAmount.Denom)
+	debit, err := withdrawalShares(wantAmount.Amount, assets.Amount, vaultRecord.TotalShares.Amount, owned)
+	if err != nil {
+		return sdk.Coin{}, err
+	}
+	withdrawShares := types.NewVaultShare(wantAmount.Denom, debit)
 
-	// Withdraw the withdrawAmount from the strategy
-	if err := strategy.Withdraw(ctx, withdrawAmount); err != nil {
+	// Both strategies can cap their payment at the available deposit. Only
+	// forward funds received by this withdrawal, even if Earn holds other
+	// coins of the same denomination. Discard partial transfers on failure.
+	addr := k.accountKeeper.GetModuleAccount(ctx, types.ModuleName).GetAddress()
+	before := k.bankKeeper.GetBalance(ctx, addr, wantAmount.Denom)
+	if err := strategy.Withdraw(ctx, wantAmount); err != nil {
 		return sdk.Coin{}, fmt.Errorf("failed to withdraw from strategy: %w", err)
 	}
-
-	// Send coins back to account, must withdraw from strategy first or the
-	// module account may not have any funds to send.
-	if err := k.bankKeeper.SendCoinsFromModuleToAccount(
-		ctx,
-		types.ModuleName,
-		from,
-		sdk.NewCoins(withdrawAmount),
-	); err != nil {
-		return sdk.Coin{}, err
+	after := k.bankKeeper.GetBalance(ctx, addr, wantAmount.Denom)
+	if !after.Amount.Sub(before.Amount).Equal(wantAmount.Amount) {
+		return sdk.Coin{}, errorsmod.Wrap(types.ErrInsufficientValue, "strategy payment differs from requested amount")
 	}
-
-	// Check if new account balance of shares results in account share value
-	// of < 1 of a sdk.Coin. This share value is not able to be withdrawn and
-	// should just be removed.
-	isDust, err := k.ShareIsDust(
-		ctx,
-		vaultShareRecord.Shares.GetShare(withdrawAmount.Denom).Sub(withdrawShares),
-	)
+	err = k.bankKeeper.SendCoinsFromModuleToAccount(ctx, types.ModuleName, from, sdk.NewCoins(wantAmount))
 	if err != nil {
-		return sdk.Coin{}, err
+		return sdk.Coin{}, fmt.Errorf("failed to pay vault owner: %w", err)
 	}
 
-	if isDust {
-		// Modify withdrawShares to subtract entire share balance for denom
-		// This does not modify the actual withdraw coin amount as the
-		// difference is < 1coin.
-		withdrawShares = vaultShareRecord.Shares.GetShare(withdrawAmount.Denom)
-	}
-
-	// Decrement VaultRecord and VaultShareRecord supplies - must delete same
-	// amounts
+	// Preserve all positive shares, even when their value currently rounds
+	// down to zero. Removing them would transfer value to the other owners.
 	vaultShareRecord.Shares = vaultShareRecord.Shares.Sub(withdrawShares)
 	vaultRecord.TotalShares = vaultRecord.TotalShares.Sub(withdrawShares)
 
@@ -143,14 +90,15 @@ func (k *Keeper) Withdraw(
 	ctx.EventManager().EmitEvent(
 		sdk.NewEvent(
 			types.EventTypeVaultWithdraw,
-			sdk.NewAttribute(types.AttributeKeyVaultDenom, withdrawAmount.Denom),
+			sdk.NewAttribute(types.AttributeKeyVaultDenom, wantAmount.Denom),
 			sdk.NewAttribute(types.AttributeKeyOwner, from.String()),
 			sdk.NewAttribute(types.AttributeKeyShares, withdrawShares.Amount.String()),
-			sdk.NewAttribute(sdk.AttributeKeyAmount, withdrawAmount.Amount.String()),
+			sdk.NewAttribute(sdk.AttributeKeyAmount, wantAmount.Amount.String()),
 		),
 	)
 
-	return withdrawAmount, nil
+	commit()
+	return wantAmount, nil
 }
 
 // WithdrawFromModuleAccount removes the amount of supplied tokens from a vault and transfers it

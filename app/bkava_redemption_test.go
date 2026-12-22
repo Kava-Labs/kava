@@ -20,22 +20,23 @@ import (
 	savings "github.com/kava-labs/kava/x/savings/types"
 )
 
-func TestBKAVARejectZeroReturns(t *testing.T) {
+func TestBKAVAFractionalWithdrawal(t *testing.T) {
 	genesis := internalTestnetGenesis(t)
 	config := MakeEncodingConfig()
 	withApp := newProtocolAppRunner(t, genesis.ChainID, config)
 	var header tmproto.Header
 	var votes []abci.VoteInfo
 	var f bkavaFixture
-	var initial bkavaInventory
+	var expected bkavaInventory
+	var balance sdk.Coin
 	var wallet sdk.Coin
 	var validator sdk.ValAddress
 	check := func(app *App, ctx sdk.Context) {
 		t.Helper()
 		after, err := readBKAVACustody(app, ctx)
 		require.NoError(t, err)
-		require.Equal(t, initial, after)
-		require.Equal(t, f.coin(6), app.bankKeeper.GetBalance(ctx, f.alice.addr, f.denom))
+		require.Equal(t, expected, after)
+		require.Equal(t, balance, app.bankKeeper.GetBalance(ctx, f.alice.addr, f.denom))
 		require.Equal(t, wallet, app.bankKeeper.GetBalance(ctx, f.alice.addr, wallet.Denom))
 		_, found := app.stakingKeeper.GetDelegation(ctx, f.alice.addr, validator)
 		require.False(t, found)
@@ -48,7 +49,7 @@ func TestBKAVARejectZeroReturns(t *testing.T) {
 		f = seedBKAVA(t, app, ctx, config.TxConfig)
 		alice := f.alice
 		// One share out of ten million against fifteen million assets quotes
-		// one unit. Converting that request to shares and back gives zero.
+		// one unit. Alice can withdraw it and keep her fractional shares.
 		app.earnKeeper.SetVaultRecord(ctx, earn.NewVaultRecord(f.denom, sdk.NewDec(10_000_000)))
 		for i, owner := range []sdk.AccAddress{alice.addr, f.bob} {
 			shares := earn.NewVaultShares(earn.NewVaultShare(f.denom, sdk.NewDec([]int64{1, 9_999_999}[i])))
@@ -67,7 +68,8 @@ func TestBKAVARejectZeroReturns(t *testing.T) {
 		seedLiquidDelegation(t, app, ctx, val, 3)
 		wallet = sdk.NewInt64Coin(app.liquidKeeper.GetLiquidStakingTokenDenom(validator), 3)
 		require.NoError(t, TestApp{App: *app}.FundAccount(ctx, alice.addr, sdk.NewCoins(wallet)))
-		initial, err = readBKAVACustody(app, ctx)
+		balance = f.coin(6)
+		expected, err = readBKAVACustody(app, ctx)
 		require.NoError(t, err)
 
 		reject := func(msg sdk.Msg, want *errorsmod.Error) {
@@ -86,11 +88,23 @@ func TestBKAVARejectZeroReturns(t *testing.T) {
 			}
 			check(app, ctx)
 		}
-		reject(earn.NewMsgWithdraw(alice.addr.String(), quoted, earn.STRATEGY_TYPE_SAVINGS), earn.ErrInsufficientAmount)
-		reject(router.NewMsgWithdrawBurn(alice.addr, alice.validator, ukava(1)), earn.ErrInsufficientAmount)
-		reject(router.NewMsgWithdrawBurnUndelegate(alice.addr, alice.validator, ukava(1)), earn.ErrInsufficientAmount)
+		overdraw := earn.NewMsgWithdraw(alice.addr.String(), quoted.Add(quoted), earn.STRATEGY_TYPE_SAVINGS)
+		reject(overdraw, earn.ErrInsufficientValue)
+		reject(router.NewMsgWithdrawBurn(alice.addr, alice.validator, ukava(2)), earn.ErrInsufficientValue)
+		reject(router.NewMsgWithdrawBurnUndelegate(alice.addr, alice.validator, ukava(2)), earn.ErrInsufficientValue)
 		burn := liquid.NewMsgBurnDerivative(alice.addr, validator, sdk.NewInt64Coin(wallet.Denom, 1))
 		reject(&burn, liquid.ErrUntransferableShares)
+
+		alice.deliver(t, app, ctx, earn.NewMsgWithdraw(alice.addr.String(), quoted, earn.STRATEGY_TYPE_SAVINGS))
+		balance = balance.Add(quoted)
+		shares, found := app.earnKeeper.GetVaultAccountShares(ctx, alice.addr)
+		require.True(t, found)
+		require.Equal(t, sdk.MustNewDecFromStr("0.333333333333333333"), shares.AmountOf(f.denom))
+		expected, err = readBKAVACustody(app, ctx)
+		require.NoError(t, err)
+		require.Equal(t, f.coin(15).Sub(quoted).Amount, expected.row(f.denom).earn)
+		check(app, ctx)
+		reject(earn.NewMsgWithdraw(alice.addr.String(), quoted, earn.STRATEGY_TYPE_SAVINGS), earn.ErrInsufficientValue)
 		app.EndBlock(abci.RequestEndBlock{Height: header.Height})
 		app.Commit()
 	})

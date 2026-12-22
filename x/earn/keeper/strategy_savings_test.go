@@ -161,34 +161,23 @@ func (suite *strategySavingsTestSuite) TestWithdraw_WithAccumulatedSavings() {
 	suite.Require().NoError(err)
 	suite.Equal(depositAmount.AddAmount(sdkmath.NewInt(10)), accValue)
 
-	// Withdraw 100, 10 remaining
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc, depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
-
-	// Withdraw 100 again -- too much
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc, depositAmount, types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().Error(err)
-	suite.Require().ErrorIs(
-		err,
-		types.ErrInsufficientValue,
-		"cannot withdraw more than account value",
-	)
-
-	// Half of remaining 10, 5 remaining
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc, sdk.NewCoin(savingsVaultDenom, sdkmath.NewInt(5)), types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
-
-	// Withdraw all
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc, sdk.NewCoin(savingsVaultDenom, sdkmath.NewInt(5)), types.STRATEGY_TYPE_SAVINGS)
-	suite.Require().NoError(err)
-
+	// Each call pays the requested amount. Rounding the share debit up
+	// leaves just under 10 units after the first partial withdrawal.
+	for _, n := range []int64{100, 5, 4} {
+		want := sdk.NewInt64Coin(savingsVaultDenom, n)
+		paid, err := suite.Keeper.Withdraw(suite.Ctx, acc, want, types.STRATEGY_TYPE_SAVINGS)
+		suite.Require().NoError(err)
+		suite.Equal(want, paid)
+	}
+	suite.AccountBalanceEqual(acc, sdk.NewCoins(sdk.NewInt64Coin(savingsVaultDenom, 1009)))
+	_, err = suite.Keeper.Withdraw(suite.Ctx, acc, sdk.NewInt64Coin(savingsVaultDenom, 1), types.STRATEGY_TYPE_SAVINGS)
+	suite.Require().ErrorIs(err, types.ErrInsufficientValue)
 	accValue, err = suite.Keeper.GetVaultAccountValue(suite.Ctx, savingsVaultDenom, acc)
-	suite.Require().Errorf(
-		err,
-		"account should be deleted when all shares withdrawn but has %s value still",
-		accValue,
-	)
-	suite.Require().Equal("account vault share record for ukava not found", err.Error())
+	suite.Require().NoError(err)
+	suite.True(accValue.IsZero())
+	other, err := suite.Keeper.GetVaultAccountValue(suite.Ctx, savingsVaultDenom, acc2)
+	suite.Require().NoError(err)
+	suite.Equal(sdk.NewInt64Coin(savingsVaultDenom, 110), other)
 }
 
 func (suite *strategySavingsTestSuite) TestAccountShares() {
@@ -323,17 +312,19 @@ func (suite *strategySavingsTestSuite) TestWithdraw_AccumulatedTruncated() {
 
 	accBal, err := suite.Keeper.GetVaultAccountValue(suite.Ctx, savingsVaultDenom, acc1)
 	suite.Require().NoError(err)
-	suite.Equal(depositAmount.AddAmount(sdkmath.NewInt(5)), accBal, "acc1 should have 105 usdx")
+	suite.Equal(sdk.NewInt64Coin(savingsVaultDenom, 105), accBal)
 
-	// 3. Withdraw all from acc1 - including accumulated amount
-	_, err = suite.Keeper.Withdraw(suite.Ctx, acc1, depositAmount.AddAmount(sdkmath.NewInt(5)), types.STRATEGY_TYPE_SAVINGS)
+	// A full quote can still leave a fractional claim. The other owner
+	// must not inherit it as a result of this withdrawal.
+	paid, err := suite.Keeper.Withdraw(suite.Ctx, acc1, accBal, types.STRATEGY_TYPE_SAVINGS)
 	suite.Require().NoError(err)
-
+	suite.Equal(accBal, paid)
 	acc1Shares, found = suite.Keeper.GetVaultAccountShares(suite.Ctx, acc1)
-	suite.Require().Falsef(found, "should have withdrawn entire shares but has %s", acc1Shares)
-
-	_, err = suite.Keeper.GetVaultAccountValue(suite.Ctx, savingsVaultDenom, acc1)
-	suite.Require().Error(err)
+	suite.Require().True(found)
+	suite.Equal(sdk.MustNewDecFromStr("0.473933649289099526"), acc1Shares.AmountOf(savingsVaultDenom))
+	other, err := suite.Keeper.GetVaultAccountValue(suite.Ctx, savingsVaultDenom, acc2)
+	suite.Require().NoError(err)
+	suite.Equal(accBal, other)
 }
 
 func (suite *strategySavingsTestSuite) TestWithdraw_ExpensiveShares() {

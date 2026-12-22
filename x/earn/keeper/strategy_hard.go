@@ -15,11 +15,14 @@ func (s *HardStrategy) GetStrategyType() types.StrategyType {
 	return types.STRATEGY_TYPE_HARD
 }
 
-// GetEstimatedTotalAssets returns the current value of all assets deposited
-// in hard.
+// GetEstimatedTotalAssets previews the interest HARD applies at withdrawal.
 func (s *HardStrategy) GetEstimatedTotalAssets(ctx sdk.Context, denom string) (sdk.Coin, error) {
+	// GetSyncedDeposit divides before multiplying, which can differ by a
+	// whole unit. Run the withdrawal calculation without persisting it.
+	ctx, _ = ctx.CacheContext()
 	macc := s.accountKeeper.GetModuleAccount(ctx, types.ModuleName)
-	deposit, found := s.hardKeeper.GetSyncedDeposit(ctx, macc.GetAddress())
+	s.hardKeeper.SyncSupplyInterest(ctx, macc.GetAddress())
+	deposit, found := s.hardKeeper.GetDeposit(ctx, macc.GetAddress())
 	if !found {
 		// Return 0 if no deposit exists for module account
 		return sdk.NewCoin(denom, sdk.ZeroInt()), nil
