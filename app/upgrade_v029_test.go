@@ -24,10 +24,14 @@ import (
 // registerRehearsalUpgrade binds a plan only in the test executable. The
 // counter distinguishes a successful upgrade from a skipped or repeated one.
 func registerRehearsalUpgrade(app *App, name string) *int {
+	return registerFundedUpgrade(app, name, liquidRewardFunding{})
+}
+
+func registerFundedUpgrade(app *App, name string, funding liquidRewardFunding) *int {
 	calls := 0
 	handler := func(ctx sdk.Context, _ upgrade.Plan, from module.VersionMap) (module.VersionMap, error) {
 		calls++
-		return app.runV029Upgrade(ctx, from)
+		return app.runV029Upgrade(ctx, from, funding)
 	}
 	app.upgradeKeeper.SetUpgradeHandler(name, handler)
 	return &calls
@@ -97,10 +101,10 @@ func TestV029Upgrade(t *testing.T) {
 		) (module.VersionMap, error) {
 			acc := app.accountKeeper.GetModuleAccount(ctx, kavadist.KavaDistMacc)
 			app.accountKeeper.RemoveAccount(ctx, acc)
-			versions, err := app.runV029Upgrade(ctx, from)
-			require.True(t, ctx.KVStore(app.keys[community.StoreKey]).Has(community.ParamsKey))
-			require.False(t, ctx.KVStore(app.keys[incentive.StoreKey]).Has(claim))
-			require.False(t, ctx.KVStore(app.keys[params.StoreKey]).Has(deadline))
+			versions, err := app.runV029Upgrade(ctx, from, liquidRewardFunding{})
+			require.False(t, ctx.KVStore(app.keys[community.StoreKey]).Has(community.ParamsKey))
+			require.True(t, ctx.KVStore(app.keys[incentive.StoreKey]).Has(claim))
+			require.True(t, ctx.KVStore(app.keys[params.StoreKey]).Has(deadline))
 			return versions, err
 		})
 		defer func() {
