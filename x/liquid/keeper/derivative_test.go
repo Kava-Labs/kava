@@ -472,9 +472,9 @@ func (suite *KeeperTestSuite) TestDerivativeFromTokens() {
 	suite.Equal(expected, derivatives)
 }
 
-// Removing the last delegation from an unbonded validator also removes the
-// validator. The attempted re-delegation must leave both assets intact.
-func (suite *KeeperTestSuite) TestBurnLastUnbondedDelegation() {
+// Even when the validator has only three shares, the holder can redeem them
+// in pieces and retain the entire delegation.
+func (suite *KeeperTestSuite) TestBurnLastUnbondedDelegationInPieces() {
 	_, addrs := app.GeneratePrivKeyAddressPairs(2)
 	validator, user := sdk.ValAddress(addrs[0]), addrs[1]
 	backer := authtypes.NewModuleAddress(types.ModuleAccountName)
@@ -491,15 +491,17 @@ func (suite *KeeperTestSuite) TestBurnLastUnbondedDelegation() {
 	suite.Require().True(found)
 	suite.Require().True(before.IsUnbonded())
 	suite.Require().Equal(sdk.NewDec(3), before.DelegatorShares)
-	suite.Ctx = suite.Ctx.WithEventManager(sdk.NewEventManager())
-
-	_, err = suite.Keeper.BurnDerivative(suite.Ctx, user, validator, balance)
-	suite.Require().ErrorIs(err, types.ErrNoValidatorFound)
-	suite.Empty(suite.Ctx.EventManager().Events())
-	after, found := suite.StakingKeeper.GetValidator(suite.Ctx, validator)
-	suite.True(found)
-	suite.Equal(before, after)
-	suite.AccountBalanceEqual(user, sdk.NewCoins(balance))
-	suite.Equal(balance, suite.BankKeeper.GetSupply(suite.Ctx, denom))
-	suite.DelegationSharesEqual(validator, backer, sdk.NewDec(3))
+	for _, n := range []int64{1, 2} {
+		shares, err := suite.Keeper.BurnDerivative(suite.Ctx, user, validator, c(denom, n))
+		suite.Require().NoError(err)
+		suite.Equal(sdk.NewDec(n), shares)
+		after, found := suite.StakingKeeper.GetValidator(suite.Ctx, validator)
+		suite.Require().True(found)
+		suite.Equal(before, after)
+		suite.checkInvariants(suite.T(), suite.Ctx)
+	}
+	suite.AccountBalanceEqual(user, sdk.NewCoins())
+	suite.True(suite.BankKeeper.GetSupply(suite.Ctx, denom).IsZero())
+	suite.DelegationSharesEqual(validator, backer, sdk.ZeroDec())
+	suite.DelegationSharesEqual(validator, user, sdk.NewDec(3))
 }

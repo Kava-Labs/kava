@@ -2,10 +2,12 @@ package keeper_test
 
 import (
 	"testing"
+	"time"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	vesting "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
+	gov "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
 	"github.com/cosmos/cosmos-sdk/x/staking"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 	"github.com/stretchr/testify/require"
@@ -14,8 +16,7 @@ import (
 	"github.com/kava-labs/kava/x/liquid/types"
 )
 
-// Characterize the whole-token conversion in TransferDelegation. Burning the
-// same five units in pieces can restore fewer shares than a single burn.
+// Splitting a burn preserves all shares. Vesting still tracks whole tokens per burn.
 func (suite *KeeperTestSuite) TestBurnDerivative_SplitAfterSlash() {
 	_, addrs := app.GeneratePrivKeyAddressPairs(3)
 	operator, holder, other := addrs[0], addrs[1], addrs[2]
@@ -40,17 +41,27 @@ func (suite *KeeperTestSuite) TestBurnDerivative_SplitAfterSlash() {
 	suite.Require().NoError(err)
 	suite.Require().Equal(suite.NewBondCoin(i(4)), quote)
 
+	// Tally counts the holder's bKAVA and direct delegation separately.
+	// The two pieces can each round down until the whole position is restored.
+	checkVotes := func(t *testing.T, ctx sdk.Context, yes string) {
+		t.Helper()
+		check, _ := ctx.CacheContext()
+		gk := suite.App.GetGovKeeper()
+		gk.SetVote(check, gov.NewVote(1, holder, gov.NewNonSplitVoteOption(gov.OptionYes), ""))
+		gk.SetVote(check, gov.NewVote(1, operator, gov.NewNonSplitVoteOption(gov.OptionNo), ""))
+		_, _, counts := gk.Tally(check, gov.Proposal{Id: 1})
+		require.Equal(t, yes, counts.YesCount)
+		require.Equal(t, "15999996", counts.NoCount)
+	}
+	checkVotes(suite.T(), suite.Ctx, "4")
 	for _, tc := range []struct {
-		name   string
-		burns  []int64
-		shares sdk.Dec
-		free   int64
+		name  string
+		burns []int64
+		free  int64
 	}{
-		{"whole", []int64{5}, sdk.NewDec(5), 2},
-		// For a two-unit burn, only one token is redelegated. It buys
-		// 19,999,998 / 15,999,999 shares at the intermediate rate.
-		{"two then three", []int64{2, 3}, d("3.749999796874971679"), 1},
-		{"three then two", []int64{3, 2}, d("3.749999859374983397"), 1},
+		{"whole", []int64{5}, 2},
+		{"two then three", []int64{2, 3}, 1},
+		{"three then two", []int64{3, 2}, 1},
 	} {
 		suite.T().Run(tc.name, func(t *testing.T) {
 			ctx, _ := suite.Ctx.CacheContext()
@@ -58,9 +69,15 @@ func (suite *KeeperTestSuite) TestBurnDerivative_SplitAfterSlash() {
 			for _, n := range tc.burns {
 				received, err := suite.Keeper.BurnDerivative(ctx, holder, val, c(denom, n))
 				require.NoError(t, err)
+				require.Equal(t, sdk.NewDec(n), received)
 				total = total.Add(received)
+				suite.checkInvariants(t, ctx)
+				if total.LT(sdk.NewDec(5)) {
+					checkVotes(t, ctx, "3")
+				}
 			}
-			require.Equal(t, tc.shares, total)
+			require.Equal(t, sdk.NewDec(5), total)
+			checkVotes(t, ctx, "4")
 			user, found := suite.StakingKeeper.GetDelegation(ctx, holder, val)
 			require.True(t, found)
 			require.Equal(t, total, user.Shares)
@@ -70,20 +87,55 @@ func (suite *KeeperTestSuite) TestBurnDerivative_SplitAfterSlash() {
 			validator, found := suite.StakingKeeper.GetValidator(ctx, val)
 			require.True(t, found)
 			require.Equal(t, i(16_000_000), validator.Tokens)
-			require.Equal(t, sdk.NewDec(19_999_995).Add(total), validator.DelegatorShares)
+			require.Equal(t, sdk.NewDec(20_000_000), validator.DelegatorShares)
 			otherDel, found := suite.StakingKeeper.GetDelegation(ctx, other, val)
 			require.True(t, found)
 			require.Equal(t, sdk.NewDec(5_000_000), otherDel.Shares)
 			account := suite.App.GetAccountKeeper().GetAccount(ctx, holder).(*vesting.PeriodicVestingAccount)
 			require.Equal(t, locked, account.DelegatedVesting)
 			require.Equal(t, suite.NewBondCoins(i(tc.free)), account.DelegatedFree)
-			require.Equal(t, suite.NewBondCoins(i(2)), suite.BankKeeper.SpendableCoins(ctx, holder))
+			require.Equal(t, locked, suite.BankKeeper.SpendableCoins(ctx, holder))
+
+			// Normal staking pays three ukava for either a partial exit or
+			// a full exit after another slash. Until vesting ends the SDK
+			// releases delegated free amounts first.
+			for _, slashAgain := range []bool{false, true} {
+				child, _ := ctx.CacheContext()
+				child = child.WithBlockHeight(ctx.BlockHeight() + 1)
+				if slashAgain {
+					cons, err := validator.GetConsAddr()
+					require.NoError(t, err)
+					power := suite.StakingKeeper.TokensToConsensusPower(child, validator.Tokens)
+					suite.StakingKeeper.Slash(child, cons, child.BlockHeight(), power, d("0.25"))
+				}
+				msg := stakingtypes.NewMsgUndelegate(holder, val, suite.NewBondCoin(i(3)))
+				_, err := suite.App.MsgServiceRouter().Handler(msg)(child, msg)
+				require.NoError(t, err)
+				left, found := suite.StakingKeeper.GetDelegation(child, holder, val)
+				require.Equal(t, !slashAgain, found)
+				if found {
+					require.Equal(t, d("1.25"), left.Shares)
+				}
+				pending, ok := suite.StakingKeeper.GetUnbondingDelegation(child, holder, val)
+				require.True(t, ok)
+				require.Len(t, pending.Entries, 1)
+				require.Equal(t, i(3), pending.Entries[0].Balance)
+				done := child.WithBlockTime(pending.Entries[0].CompletionTime)
+				staking.EndBlocker(done, suite.StakingKeeper)
+				suite.checkInvariants(t, done)
+				after := suite.App.GetAccountKeeper().GetAccount(done, holder).(*vesting.PeriodicVestingAccount)
+				require.NoError(t, after.Validate())
+				require.Equal(t, suite.NewBondCoins(i(5)), suite.BankKeeper.GetAllBalances(done, holder))
+				require.Equal(t, suite.NewBondCoins(i(2+tc.free)), suite.BankKeeper.SpendableCoins(done, holder))
+				expired := done.WithBlockTime(time.Unix(after.EndTime, 0))
+				require.Equal(t, suite.NewBondCoins(i(5)), suite.BankKeeper.SpendableCoins(expired, holder))
+			}
 		})
 	}
 }
 
-// Removing the only remaining delegation deletes an unbonded validator.
-// The subsequent delegate fails, so the entire burn must roll back.
+// The last delegation changes owners. Only a subsequent SDK undelegation
+// may remove the unbonded validator and begin the holder's waiting period.
 func (suite *KeeperTestSuite) TestBurnDerivative_LastUnbondedDelegation() {
 	_, addrs := app.GeneratePrivKeyAddressPairs(2)
 	operator, holder := addrs[0], addrs[1]
@@ -103,17 +155,29 @@ func (suite *KeeperTestSuite) TestBurnDerivative_LastUnbondedDelegation() {
 	suite.Require().Equal(stakingtypes.Unbonded, before.Status)
 	suite.Require().Equal(shares, before.DelegatorShares)
 
-	ctx = ctx.WithEventManager(sdk.NewEventManager())
-	_, err = suite.Keeper.BurnDerivative(ctx, holder, val, coin)
-	suite.Require().ErrorIs(err, types.ErrNoValidatorFound)
-	suite.Empty(ctx.EventManager().Events())
+	received, err := suite.Keeper.BurnDerivative(ctx, holder, val, coin)
+	suite.Require().NoError(err)
+	suite.Equal(shares, received)
 	after, found := suite.StakingKeeper.GetValidator(ctx, val)
 	suite.Require().True(found)
 	suite.Equal(before, after)
-	suite.DelegationSharesEqual(val, backer, shares)
-	suite.DelegationSharesEqual(val, holder, sdk.ZeroDec())
-	suite.AccountBalanceEqual(holder, sdk.NewCoins(coin))
-	suite.Equal(coin, suite.BankKeeper.GetSupply(ctx, coin.Denom))
+	suite.DelegationSharesEqual(val, backer, sdk.ZeroDec())
+	suite.DelegationSharesEqual(val, holder, shares)
+	suite.AccountBalanceEqual(holder, sdk.NewCoins())
+	suite.True(suite.BankKeeper.GetSupply(ctx, coin.Denom).IsZero())
+	suite.checkInvariants(suite.T(), ctx)
+
+	maturity, err := suite.StakingKeeper.Undelegate(ctx, holder, val, received)
+	suite.Require().NoError(err)
+	suite.Equal(ctx.BlockTime().Add(suite.StakingKeeper.UnbondingTime(ctx)), maturity)
+	_, found = suite.StakingKeeper.GetValidator(ctx, val)
+	suite.False(found)
+	suite.checkInvariants(suite.T(), ctx)
+	staking.EndBlocker(ctx.WithBlockTime(maturity.Add(-1)), suite.StakingKeeper)
+	suite.AccountBalanceEqual(holder, sdk.NewCoins())
+	staking.EndBlocker(ctx.WithBlockTime(maturity), suite.StakingKeeper)
+	suite.AccountBalanceEqual(holder, suite.NewBondCoins(coin.Amount))
+	suite.checkInvariants(suite.T(), ctx.WithBlockTime(maturity))
 }
 
 // The backing delegation must stay linked to its source until any

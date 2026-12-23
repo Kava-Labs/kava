@@ -23,25 +23,24 @@ func (k Keeper) CalculateDerivativeSharesFromTokens(ctx sdk.Context, delegator s
 	return shares.TruncateInt(), shares, nil
 }
 
-// BurnDerivative burns an user's staking derivative coins and returns them an equivalent staking delegation.
-//
-// The derivative coins are burned, and an equivalent number of shares in the module's staking delegation are transferred back to the user.
+// BurnDerivative restores one staking share per bKAVA base unit burned.
 func (k Keeper) BurnDerivative(ctx sdk.Context, delegatorAddr sdk.AccAddress, valAddr sdk.ValAddress, amount sdk.Coin) (sdk.Dec, error) {
-
 	if amount.Denom != k.GetLiquidStakingTokenDenom(valAddr) {
 		return sdk.Dec{}, errorsmod.Wrap(types.ErrInvalidDenom, "derivative denom does not match validator")
 	}
 
-	// The number of shares restored is only known after redelegating.
+	if amount.IsNil() || !amount.IsPositive() {
+		return sdk.Dec{}, types.ErrUntransferableShares
+	}
+
 	// Keep the burn and the transfer atomic even for direct keeper calls.
 	ctx, commit := ctx.CacheContext()
 	if err := k.burnCoins(ctx, delegatorAddr, sdk.NewCoins(amount)); err != nil {
 		return sdk.Dec{}, err
 	}
 
-	modAcc := k.accountKeeper.GetModuleAccount(ctx, types.ModuleAccountName)
 	shares := sdk.NewDecFromInt(amount.Amount)
-	received, err := k.transferDelegation(ctx, valAddr, modAcc.GetAddress(), delegatorAddr, shares)
+	tokens, err := k.restoreShares(ctx, delegatorAddr, valAddr, shares)
 	if err != nil {
 		return sdk.Dec{}, err
 	}
@@ -53,12 +52,12 @@ func (k Keeper) BurnDerivative(ctx sdk.Context, delegatorAddr sdk.AccAddress, va
 			sdk.NewAttribute(types.AttributeKeyValidator, valAddr.String()),
 			sdk.NewAttribute(sdk.AttributeKeyAmount, amount.String()),
 			sdk.NewAttribute(types.AttributeKeySharesTransferred, shares.String()),
-			sdk.NewAttribute(types.AttributeKeySharesReceived, received.shares.String()),
-			sdk.NewAttribute(types.AttributeKeyDelegatedAmount, received.tokens.String()),
+			sdk.NewAttribute(types.AttributeKeySharesReceived, shares.String()),
+			sdk.NewAttribute(types.AttributeKeyDelegatedAmount, tokens.String()),
 		),
 	)
 	commit()
-	return received.shares, nil
+	return shares, nil
 }
 
 func (k Keeper) GetLiquidStakingTokenDenom(valAddr sdk.ValAddress) string {

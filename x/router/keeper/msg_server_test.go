@@ -252,19 +252,24 @@ func (suite *msgServerTestSuite) seedVault(user sdk.AccAddress, validator sdk.Va
 	return coin
 }
 
-// Existing entries in the current block are combined by staking. A nonempty
-// unbonding delegation alone does not prove the latest exit paid anything.
-func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_RejectZeroIncrease() {
+// Simulate staking returning success without adding to the unbonding balance.
+type zeroUnbonding struct{ types.StakingKeeper }
+
+func (zeroUnbonding) Undelegate(ctx sdk.Context, _ sdk.AccAddress, _ sdk.ValAddress, _ sdk.Dec) (time.Time, error) {
+	return ctx.BlockTime(), nil
+}
+
+func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_MergedEntry() {
 	user, validator, balance := suite.setupDerivatives()
 	suite.SlashValidator(validator, sdk.MustNewDecFromStr("0.2"))
-	exit := func(amount int64) error {
+	exit := func(server types.MsgServer, amount int64) error {
 		msg := types.NewMsgWithdrawBurnUndelegate(user, validator, suite.NewBondCoin(sdkmath.NewInt(amount)))
-		_, err := suite.msgServer.WithdrawBurnUndelegate(sdk.WrapSDKContext(suite.Ctx), msg)
+		_, err := server.WithdrawBurnUndelegate(sdk.WrapSDKContext(suite.Ctx), msg)
 		return errorsmod.Wrap(err, "withdraw and undelegate")
 	}
 
 	// 50 bKAVA convert exactly to 40 staking tokens.
-	suite.Require().NoError(exit(40))
+	suite.Require().NoError(exit(suite.msgServer, 40))
 	previous, found := suite.StakingKeeper.GetUnbondingDelegation(suite.Ctx, user, validator)
 	suite.Require().True(found)
 	suite.Require().Len(previous.Entries, 1)
@@ -272,15 +277,38 @@ func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_RejectZeroIncrease()
 	remaining := balance.SubAmount(sdkmath.NewInt(50))
 	suite.Ctx = suite.Ctx.WithEventManager(sdk.NewEventManager())
 
-	// Burning two units restores a positive delegation for one token, but
-	// unbonding those fractional shares immediately rounds down to zero.
-	suite.Require().ErrorIs(exit(2), types.ErrZeroUnbondingAmount)
+	// A nonempty unbonding delegation cannot by itself prove a new payment.
+	stalled := keeper.NewKeeper(&suite.EarnKeeper, suite.App.GetLiquidKeeper(), zeroUnbonding{suite.StakingKeeper})
+	suite.Require().ErrorIs(exit(keeper.NewMsgServerImpl(stalled), 2), types.ErrZeroUnbondingAmount)
 	suite.Empty(suite.Ctx.EventManager().Events())
 	after, found := suite.StakingKeeper.GetUnbondingDelegation(suite.Ctx, user, validator)
 	suite.True(found)
 	suite.Equal(previous, after)
 	suite.VaultAccountValueEqual(user, remaining)
 	suite.Equal(remaining, suite.BankKeeper.GetSupply(suite.Ctx, remaining.Denom))
+	suite.DelegationSharesEqual(validator, user, sdk.ZeroDec())
+
+	// Both restored shares now reach staking. The SDK merges one more ukava
+	// into the existing entry, and the receipt reports only the increase.
+	suite.Require().NoError(exit(suite.msgServer, 2))
+	after, found = suite.StakingKeeper.GetUnbondingDelegation(suite.Ctx, user, validator)
+	suite.Require().True(found)
+	suite.Require().Len(after.Entries, 1)
+	expected := previous.Entries[0]
+	expected.Balance = expected.Balance.AddRaw(1)
+	expected.InitialBalance = expected.InitialBalance.AddRaw(1)
+	suite.Equal(expected, after.Entries[0])
+	remaining = remaining.SubAmount(sdkmath.NewInt(2))
+	suite.VaultAccountValueEqual(user, remaining)
+	suite.Equal(remaining, suite.BankKeeper.GetSupply(suite.Ctx, remaining.Denom))
+	suite.DelegationSharesEqual(validator, user, sdk.ZeroDec())
+	suite.EventsContains(suite.Ctx.EventManager().Events(), sdk.NewEvent(
+		stakingtypes.EventTypeUnbond,
+		sdk.NewAttribute(stakingtypes.AttributeKeyValidator, validator.String()),
+		sdk.NewAttribute(sdk.AttributeKeyAmount, "2ukava"),
+		sdk.NewAttribute(stakingtypes.AttributeKeyCompletionTime, expected.CompletionTime.Format(time.RFC3339)),
+		sdk.NewAttribute(types.AttributeKeyUnbondingAmount, "1ukava"),
+	))
 }
 
 func (suite *msgServerTestSuite) TestWithdrawBurn_RejectZeroStake() {
