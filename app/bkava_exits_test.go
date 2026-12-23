@@ -109,10 +109,17 @@ func (f bkavaFixture) coin(amount int64) sdk.Coin {
 	return sdk.NewInt64Coin(f.denom, amount*1_000_000)
 }
 
+func seedBKAVA(t *testing.T, app *App, ctx sdk.Context, txConfig client.TxConfig) bkavaFixture {
+	t.Helper()
+	return seedBKAVAWithBacking(t, app, ctx, txConfig, 25_000_000)
+}
+
 // Seed already outstanding bKAVA without invoking any mint or deposit messages.
 // Alice owns 6 in her wallet, 4 in Savings and 8 of 12 Earn shares. Bob owns
 // the other 4 shares. Earn's single Savings deposit backs all 12 shares with 15 bKAVA.
-func seedBKAVA(t *testing.T, app *App, ctx sdk.Context, txConfig client.TxConfig) bkavaFixture {
+func seedBKAVAWithBacking(
+	t *testing.T, app *App, ctx sdk.Context, txConfig client.TxConfig, backing int64,
+) bkavaFixture {
 	t.Helper()
 	val, found := app.stakingKeeper.GetValidatorByConsAddr(ctx, ctx.BlockHeader().ProposerAddress)
 	require.True(t, found)
@@ -127,10 +134,7 @@ func seedBKAVA(t *testing.T, app *App, ctx sdk.Context, txConfig client.TxConfig
 		ukavaPerBKAVA: 1_000_000,
 	}
 	funds := TestApp{App: *app}
-	require.NoError(t, funds.FundModuleAccount(ctx, liquid.ModuleAccountName, sdk.NewCoins(ukava(25_000_000))))
-	backer := app.accountKeeper.GetModuleAddress(liquid.ModuleAccountName)
-	_, err := app.stakingKeeper.Delegate(ctx, backer, ukava(25_000_000).Amount, staking.Unbonded, val, true)
-	require.NoError(t, err)
+	seedLiquidDelegation(t, app, ctx, val, backing)
 	require.NoError(t, funds.FundAccount(ctx, f.alice.addr, sdk.NewCoins(ukava(2_000_000), f.coin(6))))
 	require.NoError(t, funds.FundAccount(ctx, f.bob, sdk.NewCoins(ukava(1_000_000))))
 	require.NoError(t, funds.FundModuleAccount(ctx, savings.ModuleAccountName, sdk.NewCoins(f.coin(19))))
