@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	earntypes "github.com/kava-labs/kava/x/earn/types"
+	liquidtestutil "github.com/kava-labs/kava/x/liquid/testutil"
 	liquidtypes "github.com/kava-labs/kava/x/liquid/types"
 )
 
@@ -63,7 +64,9 @@ func (suite *tallyHandlerSuite) TestVotePower_AllSourcesCounted() {
 
 	validator := suite.delegateToNewBondedValidator(user.GetAddress(), sdkmath.NewInt(1e9))
 
-	derivatives := suite.seedDerivative(user.GetAddress(), validator.GetOperator(), sdkmath.NewInt(500e6))
+	derivatives := liquidtestutil.SeedDerivative(
+		suite.T(), suite.app, suite.ctx, user.GetAddress(), validator.GetOperator(), sdkmath.NewInt(500e6),
+	)
 
 	suite.seedBKavaVault(
 		user.GetAddress(),
@@ -87,7 +90,9 @@ func (suite *tallyHandlerSuite) TestVotePower_UserOverridesValidator() {
 	validator := suite.delegateToNewBondedValidator(user.GetAddress(), delegated)
 	selfDelegated := validator.GetTokens().Sub(delegated)
 
-	derivatives := suite.seedDerivative(user.GetAddress(), validator.GetOperator(), sdkmath.NewInt(500e6))
+	derivatives := liquidtestutil.SeedDerivative(
+		suite.T(), suite.app, suite.ctx, user.GetAddress(), validator.GetOperator(), sdkmath.NewInt(500e6),
+	)
 
 	suite.seedBKavaVault(
 		user.GetAddress(),
@@ -283,19 +288,6 @@ func (suite *tallyHandlerSuite) seedBKavaVault(owner sdk.AccAddress, derivative 
 	ek.SetParams(suite.ctx, earnParams)
 
 	seedEarnVaults(suite.T(), &suite.app.App, suite.ctx, owner, sdk.NewCoins(derivative), nil)
-}
-
-func (suite *tallyHandlerSuite) seedDerivative(
-	owner sdk.AccAddress, validator sdk.ValAddress, amount sdkmath.Int,
-) sdk.Coin {
-	lk := suite.app.GetLiquidKeeper()
-
-	account := suite.app.GetAccountKeeper().GetModuleAccount(suite.ctx, liquidtypes.ModuleAccountName)
-	_, err := lk.TransferDelegation(suite.ctx, validator, owner, account.GetAddress(), sdk.NewDecFromInt(amount))
-	suite.Require().NoError(err)
-	coin := sdk.NewCoin(lk.GetLiquidStakingTokenDenom(validator), amount)
-	suite.Require().NoError(suite.app.FundAccount(suite.ctx, owner, sdk.NewCoins(coin)))
-	return coin
 }
 
 func (suite *tallyHandlerSuite) delegateToNewBondedValidator(delegator sdk.AccAddress, amount sdkmath.Int) stakingtypes.ValidatorI {
