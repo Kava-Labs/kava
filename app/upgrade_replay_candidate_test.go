@@ -11,9 +11,11 @@ import (
 	"slices"
 	"testing"
 
+	abci "github.com/cometbft/cometbft/abci/types"
 	cmtjson "github.com/cometbft/cometbft/libs/json"
 	"github.com/cometbft/cometbft/state"
 	cmt "github.com/cometbft/cometbft/types"
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
 	"github.com/cosmos/cosmos-sdk/version"
 	upgradetypes "github.com/cosmos/cosmos-sdk/x/upgrade/types"
@@ -26,9 +28,20 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 	require.Contains(t, []string{"resume", "restart"}, phase)
 	fmt.Printf("phase=%s revision=%s go=%s\n", phase, version.Commit, runtime.Version())
 	r := readReplay(t)
-	var calls *int
+	var calls int
+	var steps []expectedRepair
+	var receipts []abci.Event
 	app := openReplayApp(t, home, func(app *App) {
-		calls = registerRehearsalUpgrade(app, replayPlanName)
+		app.upgradeKeeper.SetUpgradeHandler(replayPlanName, func(
+			ctx sdk.Context, _ upgradetypes.Plan, from module.VersionMap,
+		) (module.VersionMap, error) {
+			calls++
+			check := checkRepairAccounting(t, app, ctx, steps)
+			versions, err := app.runV029Upgrade(ctx, from, replayRewardFunding())
+			require.NoError(t, err)
+			receipts = check()
+			return versions, nil
+		})
 	})
 
 	first, last, wantCalls := 2, 3, 1
@@ -77,12 +90,22 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 	checkVaults := expectVaultsUnchanged(t, app, before)
 	wantCustody, err := readBKAVACustody(app, before)
 	require.NoError(t, err)
+	wantOwners := readBKAVAOwners(t, app, before, wantCustody)
+	steps = expectRepairedCustody(t, app, before, wantCustody)
 	for i := first; i <= last; i++ {
 		block := r.nextBlock(t, i, s)
+		// EndBlock updates at U first affect the active set at U+2. The
+		// replay has no subsequent block to check votes against that set.
+		if i == 4 {
+			fmt.Printf("validator_set height=%d recorded=%X replay=%X power=%d\n",
+				block.Height, []byte(r.blocks[i].Block.ValidatorsHash), s.Validators.Hash(), s.Validators.TotalVotingPower())
+		}
 		req := replayRequest(block, s.LastValidators)
 		checkRewards := expectRewardBlock(t, app, app.NewContext(true, req.Header))
 		events := app.BeginBlock(req).Events
-		require.Equal(t, wantCalls, *calls)
+		require.Equal(t, wantCalls, calls)
+		checkRepairEvents(t, app, req.Header.Height, receipts, events)
+		receipts = nil
 		s.LastResultsHash = cmt.NewResults(nil).Hash()
 		commitReplayBlock(t, app, home, block, &s)
 		ctx = app.NewContext(true, req.Header)
@@ -91,13 +114,14 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 		custody, err := readBKAVACustody(app, ctx)
 		require.NoError(t, err)
 		require.Equal(t, wantCustody, custody, "bKAVA custody at %d", req.Header.Height)
-		fmt.Printf("bKAVA custody unchanged height=%d\n", req.Header.Height)
+		require.Equal(t, wantOwners, readBKAVAOwners(t, app, ctx, custody))
+		fmt.Printf("bKAVA custody unchanged, backing covered height=%d\n", req.Header.Height)
 		require.Equal(t, plan.Height, app.upgradeKeeper.GetDoneHeight(ctx, plan.Name))
 		_, found = app.upgradeKeeper.GetUpgradePlan(ctx)
 		require.False(t, found)
 		require.Equal(t, wantVersions, app.upgradeKeeper.GetModuleVersionMap(ctx))
 	}
-	fmt.Printf("%s handler calls %d\n", phase, *calls)
+	fmt.Printf("%s handler calls %d\n", phase, calls)
 }
 
 func logBKAVACustody(height int64, inv bkavaInventory) {

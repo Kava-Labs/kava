@@ -16,8 +16,26 @@ import (
 )
 
 // runV029Upgrade is shared by the rehearsal and the eventual release handler.
-// Network-specific plan names and registration belong to the caller.
-func (app *App) runV029Upgrade(ctx sdk.Context, from module.VersionMap) (module.VersionMap, error) {
+// The caller supplies the network's verified funding and registers the plan.
+func (app *App) runV029Upgrade(
+	ctx sdk.Context, from module.VersionMap, funding liquidRewardFunding,
+) (module.VersionMap, error) {
+	ctx, commit := ctx.CacheContext()
+	backer := app.accountKeeper.GetModuleAddress(liquid.ModuleAccountName)
+	opening := app.bankKeeper.SpendableCoin(ctx, backer, "ukava")
+
+	versions, err := app.migrateV029(ctx, from)
+	if err != nil {
+		return nil, err
+	}
+	if err := app.repairBKAVABacking(ctx, backer, opening, funding); err != nil {
+		return nil, fmt.Errorf("repair bKAVA backing: %w", err)
+	}
+	commit()
+	return versions, nil
+}
+
+func (app *App) migrateV029(ctx sdk.Context, from module.VersionMap) (module.VersionMap, error) {
 	versions, err := app.mm.RunMigrations(ctx, app.configurator, from)
 	if err != nil {
 		return nil, fmt.Errorf("run v0.29 module migrations: %w", err)

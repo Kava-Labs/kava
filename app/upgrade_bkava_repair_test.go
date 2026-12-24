@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -27,6 +28,13 @@ import (
 	savings "github.com/kava-labs/kava/x/savings/types"
 )
 
+func repairFunding(ctx sdk.Context, rewards int64) liquidRewardFunding {
+	return liquidRewardFunding{
+		chainID: ctx.ChainID(), height: ctx.BlockHeight() - 1,
+		balanceUKava: rewards, rewardsUKava: rewards,
+	}
+}
+
 func checkRepairInvariants(t *testing.T, app *App, ctx sdk.Context) {
 	t.Helper()
 	for _, invariant := range []sdk.Invariant{
@@ -46,7 +54,6 @@ func TestBKAVARepairPreflight(t *testing.T) {
 	withApp(func(app *App) {
 		header, votes := initInternalTestnet(t, app, genesis)
 		ctx := nextProtocolBlock(t, app, &header, votes)
-		repair := bkavaRepairHandler(app)
 		versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
 		backer := app.accountKeeper.GetModuleAddress(liquid.ModuleAccountName)
 		noRepair := func() {
@@ -54,7 +61,7 @@ func TestBKAVARepairPreflight(t *testing.T) {
 			cache, _ := ctx.CacheContext()
 			before, err := readBKAVACustody(app, cache)
 			require.NoError(t, err)
-			_, err = repair(cache, upgrade.Plan{}, versions)
+			_, err = app.runV029Upgrade(cache, versions, liquidRewardFunding{})
 			require.NoError(t, err)
 			after, err := readBKAVACustody(app, cache)
 			require.NoError(t, err)
@@ -74,18 +81,56 @@ func TestBKAVARepairPreflight(t *testing.T) {
 		for _, tc := range []struct{ denom, want string }{
 			{app.liquidKeeper.GetLiquidStakingTokenDenom(sdk.ValAddress(f.bob)), "invalid validator"},
 			{app.liquidKeeper.GetLiquidStakingTokenDenom(other.GetOperator()), "missing Liquid delegation"},
-			{"bkava-" + strings.ToUpper(f.alice.validator.String()), "missing Liquid delegation"},
+			{"bkava-" + strings.ToUpper(f.alice.validator.String()), "invalid bKAVA denomination"},
+			{"bkava-invalid", "invalid bKAVA denomination"},
 		} {
 			cache, _ := ctx.CacheContext()
 			coins := sdk.NewCoins(sdk.NewInt64Coin(tc.denom, 1))
 			require.NoError(t, funds.FundAccount(cache, f.bob, coins))
-			_, _, err := planBKAVARepair(app, cache)
+			_, err := app.runV029Upgrade(cache, versions, liquidRewardFunding{})
 			require.ErrorContains(t, err, tc.want)
 		}
+		invalid, _ := ctx.CacheContext()
+		v.Status = staking.Unspecified
+		app.stakingKeeper.SetValidator(invalid, v)
+		_, err := app.runV029Upgrade(invalid, versions, liquidRewardFunding{})
+		require.ErrorContains(t, err, "invalid validator")
+		v.Status = staking.Bonded
 		v.Tokens = sdk.ZeroInt()
 		app.stakingKeeper.SetValidator(ctx, v)
-		_, _, err := planBKAVARepair(app, ctx)
+		_, err = app.runV029Upgrade(ctx, versions, liquidRewardFunding{})
 		require.ErrorContains(t, err, "invalid Liquid backing")
+	})
+}
+
+func TestBKAVARepairCap(t *testing.T) {
+	genesis := internalTestnetGenesis(t)
+	config := MakeEncodingConfig()
+	withApp := newProtocolAppRunner(t, genesis.ChainID, config)
+	withApp(func(app *App) {
+		header, votes := initInternalTestnet(t, app, genesis)
+		ctx := nextProtocolBlock(t, app, &header, votes)
+		versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
+		f := seedBKAVA(t, app, ctx, config.TxConfig)
+		funds := TestApp{App: *app}
+		backer := app.accountKeeper.GetModuleAddress(liquid.ModuleAccountName)
+		for _, cost := range []int64{1_999_999, 2_000_000, 2_000_001, 4_999_999, 5_000_000, 5_000_001} {
+			t.Run(fmt.Sprint(cost), func(t *testing.T) {
+				c, _ := ctx.CacheContext()
+				require.NoError(t, funds.FundAccount(c, f.bob, sdk.NewCoins(sdk.NewInt64Coin(f.denom, cost))))
+				require.NoError(t, funds.FundModuleAccount(c, liquid.ModuleName, sdk.NewCoins(ukava(cost))))
+				// Two KAVA is an off-chain warning only.
+				_, err := app.runV029Upgrade(c, versions, repairFunding(c, cost))
+				if cost > 5_000_000 {
+					require.ErrorContains(t, err, "exceeds 5 KAVA cap")
+					require.Equal(t, ukava(cost), app.bankKeeper.GetBalance(c, backer, "ukava"))
+					return
+				}
+				require.NoError(t, err)
+				require.Equal(t, ukava(0), app.bankKeeper.GetBalance(c, backer, "ukava"))
+				checkRepairInvariants(t, app, c)
+			})
+		}
 	})
 }
 
@@ -118,44 +163,84 @@ func TestBKAVARepairBudgetAndRollback(t *testing.T) {
 		acc := app.accountKeeper.GetModuleAccount(ctx, liquid.ModuleName).(*auth.ModuleAccount)
 		acc.Permissions = []string{auth.Minter, auth.Burner}
 		app.accountKeeper.SetModuleAccount(ctx, acc)
-		repair := bkavaRepairHandler(app)
+		funding := repairFunding(ctx, 2_000_000)
 		before, err := readBKAVACustody(app, ctx)
 		require.NoError(t, err)
 		denoms := slices.Sorted(maps.Keys(before.byDenom))
 		require.Len(t, denoms, 2)
-		reject := func(c sdk.Context, reason string) {
+		reject := func(c sdk.Context, budget liquidRewardFunding, reason string) {
 			t.Helper()
 			c, _ = c.CacheContext()
 			initial, err := readBKAVACustody(app, c)
 			require.NoError(t, err)
+			account := app.accountKeeper.GetAccount(c, backer)
+			signing := app.evmKeeper.GetParams(c)
+			pool := app.accountKeeper.GetModuleAddress(staking.BondedPoolName)
+			bonded := app.bankKeeper.GetBalance(c, pool, "ukava")
+			distribution := app.accountKeeper.GetModuleAddress(dist.ModuleName)
+			rewards := app.bankKeeper.GetBalance(c, distribution, "ukava")
 			open := app.bankKeeper.GetAllBalances(c, backer)
-			_, err = repair(c, upgrade.Plan{}, versions)
+			_, err = app.runV029Upgrade(c, versions, budget)
 			require.ErrorContains(t, err, reason)
 			require.Empty(t, c.EventManager().Events())
-			require.Equal(t, acc, app.accountKeeper.GetAccount(c, backer))
+			require.Equal(t, account, app.accountKeeper.GetAccount(c, backer))
+			require.Equal(t, signing, app.evmKeeper.GetParams(c))
+			require.Equal(t, bonded, app.bankKeeper.GetBalance(c, pool, "ukava"))
+			require.Equal(t, rewards, app.bankKeeper.GetBalance(c, distribution, "ukava"))
 			require.Equal(t, open, app.bankKeeper.GetAllBalances(c, backer))
 			after, err := readBKAVACustody(app, c)
 			require.NoError(t, err)
 			require.Equal(t, initial, after)
 			require.Equal(t, app.distrKeeper.GetFeePool(ctx), app.distrKeeper.GetFeePool(c))
 		}
-		reject(ctx, "available 1999999ukava")
+		reject(ctx, funding, "opening balance 1999999ukava below verified 2000000ukava")
 		require.NoError(t, funds.FundModuleAccount(ctx, liquid.ModuleName, sdk.NewCoins(ukava(1))))
+		// An ordinary send before the snapshot, or any later credit, cannot
+		// supplement the verified reward portion of the opening balance.
+		short := repairFunding(ctx, 1_999_999)
+		reject(ctx, short, "verified Liquid rewards 1999999ukava")
+		short.balanceUKava++
+		reject(ctx, short, "verified Liquid rewards 1999999ukava")
+		reject(ctx, liquidRewardFunding{}, "invalid Liquid reward funding")
+		invalid := funding
+		invalid.height = ctx.BlockHeight()
+		reject(ctx, invalid, "invalid Liquid reward funding")
+		invalid = funding
+		invalid.chainID = "another-chain"
+		reject(ctx, invalid, "invalid Liquid reward funding")
+		invalid = funding
+		invalid.balanceUKava--
+		reject(ctx, invalid, "invalid Liquid reward funding")
 		over, _ := ctx.CacheContext()
-		require.NoError(t, funds.FundAccount(over, f.bob, sdk.NewCoins(sdk.NewInt64Coin(f.denom, 1))))
-		require.NoError(t, funds.FundModuleAccount(over, liquid.ModuleName, sdk.NewCoins(ukava(1))))
-		reject(over, "exceeds 2 KAVA cap")
+		require.NoError(t, funds.FundAccount(over, f.bob, sdk.NewCoins(sdk.NewInt64Coin(f.denom, 3_000_001))))
+		require.NoError(t, funds.FundModuleAccount(over, liquid.ModuleName, sdk.NewCoins(ukava(3_000_001))))
+		reject(over, repairFunding(ctx, 5_000_001), "exceeds 5 KAVA cap")
 
 		redirected, _ := ctx.CacheContext()
 		app.distrKeeper.SetDelegatorWithdrawAddr(redirected, backer, f.bob)
-		reject(redirected, "unexpected Liquid reward recipient")
+		reject(redirected, funding, "unexpected Liquid reward recipient")
+
+		missing, _ := ctx.CacheContext()
+		app.accountKeeper.RemoveAccount(missing, acc)
+		reject(missing, funding, "missing Liquid account")
+
+		wrongBond, _ := ctx.CacheContext()
+		params := app.stakingKeeper.GetParams(wrongBond)
+		params.BondDenom = "other"
+		require.NoError(t, app.stakingKeeper.SetParams(wrongBond, params))
+		reject(wrongBond, funding, "requires a ukava staking pool")
 
 		// Break only the second distribution hook, after the first debit.
 		broken, _ := ctx.CacheContext()
 		second, err := liquid.ParseLiquidStakingTokenDenom(denoms[1])
 		require.NoError(t, err)
 		app.distrKeeper.DeleteDelegatorStartingInfo(broken, second, backer)
-		reject(broken, "repair "+denoms[1])
+		reject(broken, funding, "repair "+denoms[1])
+
+		// Five ukava of ordinary sends are already in the verified balance
+		// and two more arrive later. All seven must remain after the repair.
+		funding.balanceUKava += 5
+		require.NoError(t, funds.FundModuleAccount(ctx, liquid.ModuleName, sdk.NewCoins(ukava(7))))
 
 		// Price the rewards independently with ordinary SDK withdrawals.
 		ref, _ := ctx.CacheContext()
@@ -168,7 +253,7 @@ func TestBKAVARepairBudgetAndRollback(t *testing.T) {
 		}
 		supply := app.bankKeeper.GetSupply(ctx, "ukava")
 		after, _ := ctx.CacheContext()
-		updated, err := repair(after, upgrade.Plan{}, versions)
+		updated, err := app.runV029Upgrade(after, versions, funding)
 		require.NoError(t, err)
 		require.NoError(t, app.liquidKeeper.ValidateModuleAccount(after))
 		require.Equal(t, supply, app.bankKeeper.GetSupply(after, "ukava"))
@@ -180,14 +265,28 @@ func TestBKAVARepairBudgetAndRollback(t *testing.T) {
 		require.Equal(t, app.distrKeeper.GetFeePool(ref), app.distrKeeper.GetFeePool(after))
 		require.Equal(t, balance(ctx, staking.BondedPoolName).Add(ukava(2_000_000)), balance(after, staking.BondedPoolName))
 		var repaired []string
+		var summaries []sdk.Event
 		for _, e := range after.EventManager().Events() {
 			if e.Type == repairEvent {
 				attr, ok := e.GetAttribute("denom")
 				require.True(t, ok)
 				repaired = append(repaired, attr.Value)
+			} else if e.Type == repairSummaryEvent {
+				summaries = append(summaries, e)
 			}
 		}
 		require.Equal(t, denoms, repaired)
+		credit := balance(ref, liquid.ModuleName).Sub(ukava(2_000_007))
+		require.Equal(t, []sdk.Event{sdk.NewEvent(repairSummaryEvent,
+			sdk.NewAttribute("validators", "2"),
+			sdk.NewAttribute("funding_height", fmt.Sprint(funding.height)),
+			sdk.NewAttribute("verified_balance_ukava", "2000005"),
+			sdk.NewAttribute("verified_rewards_ukava", "2000000"),
+			sdk.NewAttribute("opening_ukava", "2000007"),
+			sdk.NewAttribute("principal_ukava", "2000000"),
+			sdk.NewAttribute("received_rewards_ukava", credit.Amount.String()),
+			sdk.NewAttribute("closing_ukava", credit.Add(ukava(7)).Amount.String()),
+		)}, summaries)
 		actual, err := readBKAVACustody(app, after)
 		require.NoError(t, err)
 		for _, row := range before.byDenom {
@@ -196,7 +295,7 @@ func TestBKAVARepairBudgetAndRollback(t *testing.T) {
 		require.Equal(t, before, actual)
 		checkRepairInvariants(t, app, after)
 		retry, _ := after.CacheContext()
-		_, err = repair(retry, upgrade.Plan{}, updated)
+		_, err = app.runV029Upgrade(retry, updated, funding)
 		require.NoError(t, err)
 		require.Empty(t, retry.EventManager().Events())
 		require.Equal(t, balance(after, liquid.ModuleName), balance(retry, liquid.ModuleName))
@@ -251,7 +350,7 @@ func TestBKAVARepairFractionalBacking(t *testing.T) {
 				before, err := readBKAVACustody(app, c)
 				require.NoError(t, err)
 				require.Equal(t, sdk.MustNewDecFromStr("3.333333333333333333"), before.byDenom[denom].delegated)
-				_, err = bkavaRepairHandler(app)(c, upgrade.Plan{}, app.upgradeKeeper.GetModuleVersionMap(c))
+				_, err = app.runV029Upgrade(c, app.upgradeKeeper.GetModuleVersionMap(c), repairFunding(c, 2))
 				require.NoError(t, err)
 				after, err := readBKAVACustody(app, c)
 				require.NoError(t, err)
@@ -314,7 +413,7 @@ func TestBKAVARepairUpgrade(t *testing.T) {
 				require.NoError(t, app.upgradeKeeper.ScheduleUpgrade(ctx, plan))
 				commit(app)
 
-				app.upgradeKeeper.SetUpgradeHandler(plan.Name, bkavaRepairHandler(app))
+				registerFundedUpgrade(app, plan.Name, repairFunding(ctx, 1_000_000))
 				header.Height++
 				header.Time = header.Time.Add(6 * time.Second)
 				events := app.BeginBlock(abci.RequestBeginBlock{
@@ -327,11 +426,16 @@ func TestBKAVARepairUpgrade(t *testing.T) {
 					}
 				}
 				want := sdk.NewEvent(repairEvent,
-					sdk.NewAttribute("denom", f.denom), sdk.NewAttribute("supply", "25000000"),
-					sdk.NewAttribute("before", sdk.NewDec(24_000_000).String()), sdk.NewAttribute("cost", "1000000"),
-					sdk.NewAttribute("issued", sdk.NewDec(1_000_000).String()),
-					sdk.NewAttribute("after", sdk.NewDec(25_000_000).String()),
-					sdk.NewAttribute("excess", sdk.ZeroDec().String()),
+					sdk.NewAttribute("validator", f.alice.validator.String()),
+					sdk.NewAttribute("denom", f.denom),
+					sdk.NewAttribute("funder", app.accountKeeper.GetModuleAddress(liquid.ModuleName).String()),
+					sdk.NewAttribute("supply", "25000000"),
+					sdk.NewAttribute("shares_before", sdk.NewDec(24_000_000).String()),
+					sdk.NewAttribute("principal_ukava", "1000000"),
+					sdk.NewAttribute("pool", staking.BondedPoolName),
+					sdk.NewAttribute("shares_issued", sdk.NewDec(1_000_000).String()),
+					sdk.NewAttribute("shares_after", sdk.NewDec(25_000_000).String()),
+					sdk.NewAttribute("excess_shares", sdk.ZeroDec().String()),
 				)
 				require.Equal(t, sdk.MarkEventsToIndex([]abci.Event{abci.Event(want)}, nil), receipts)
 				commit(app)
@@ -396,7 +500,7 @@ func TestBKAVARepairUpgrade(t *testing.T) {
 				commit(app)
 			})
 			withApp(func(app *App) {
-				app.upgradeKeeper.SetUpgradeHandler(t.Name(), bkavaRepairHandler(app))
+				registerRehearsalUpgrade(app, t.Name())
 				for _, offset := range []time.Duration{-time.Second, 0, time.Second} {
 					header.Time = maturity.Add(offset - 6*time.Second)
 					nextProtocolBlock(t, app, &header, votes)
