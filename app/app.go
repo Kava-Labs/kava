@@ -704,7 +704,6 @@ func NewApp(
 	app.routerKeeper = routerkeeper.NewKeeper(
 		&app.earnKeeper,
 		app.liquidKeeper,
-		app.stakingKeeper,
 	)
 
 	// create committee keeper with router

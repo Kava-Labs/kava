@@ -12,18 +12,22 @@ import (
 	_ "github.com/cosmos/gogoproto/gogoproto"
 	grpc1 "github.com/cosmos/gogoproto/grpc"
 	proto "github.com/cosmos/gogoproto/proto"
+	github_com_cosmos_gogoproto_types "github.com/cosmos/gogoproto/types"
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
+	_ "google.golang.org/protobuf/types/known/timestamppb"
 	io "io"
 	math "math"
 	math_bits "math/bits"
+	time "time"
 )
 
 // Reference imports to suppress errors if they are not otherwise used.
 var _ = proto.Marshal
 var _ = fmt.Errorf
 var _ = math.Inf
+var _ = time.Kitchen
 
 // This is a compile-time assertion to ensure that this generated file
 // is compatible with the proto package it is being compiled against.
@@ -244,44 +248,172 @@ func (m *MsgBurnDerivativeResponse) XXX_DiscardUnknown() {
 
 var xxx_messageInfo_MsgBurnDerivativeResponse proto.InternalMessageInfo
 
+// MsgBurnUndelegate starts unbonding an exact amount of wallet derivatives.
+type MsgBurnUndelegate struct {
+	// sender owns the derivatives and receives the unbonding balance.
+	Sender string `protobuf:"bytes,1,opt,name=sender,proto3" json:"sender,omitempty"`
+	// validator backs the derivatives being burned.
+	Validator string `protobuf:"bytes,2,opt,name=validator,proto3" json:"validator,omitempty"`
+	// amount is a positive quantity of the validator's derivative denomination.
+	Amount types.Coin `protobuf:"bytes,3,opt,name=amount,proto3" json:"amount"`
+}
+
+func (m *MsgBurnUndelegate) Reset()         { *m = MsgBurnUndelegate{} }
+func (m *MsgBurnUndelegate) String() string { return proto.CompactTextString(m) }
+func (*MsgBurnUndelegate) ProtoMessage()    {}
+func (*MsgBurnUndelegate) Descriptor() ([]byte, []int) {
+	return fileDescriptor_738981106e50f269, []int{4}
+}
+func (m *MsgBurnUndelegate) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgBurnUndelegate) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgBurnUndelegate.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgBurnUndelegate) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgBurnUndelegate.Merge(m, src)
+}
+func (m *MsgBurnUndelegate) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgBurnUndelegate) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgBurnUndelegate.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgBurnUndelegate proto.InternalMessageInfo
+
+func (m *MsgBurnUndelegate) GetSender() string {
+	if m != nil {
+		return m.Sender
+	}
+	return ""
+}
+
+func (m *MsgBurnUndelegate) GetValidator() string {
+	if m != nil {
+		return m.Validator
+	}
+	return ""
+}
+
+func (m *MsgBurnUndelegate) GetAmount() types.Coin {
+	if m != nil {
+		return m.Amount
+	}
+	return types.Coin{}
+}
+
+// MsgBurnUndelegateResponse reports the newly created unbonding credit.
+type MsgBurnUndelegateResponse struct {
+	// unbonding_amount is the increase in the sender's unbonding balance.
+	UnbondingAmount types.Coin `protobuf:"bytes,1,opt,name=unbonding_amount,json=unbondingAmount,proto3" json:"unbonding_amount"`
+	// completion_time is when the unbonding period is scheduled to end.
+	CompletionTime time.Time `protobuf:"bytes,2,opt,name=completion_time,json=completionTime,proto3,stdtime" json:"completion_time"`
+}
+
+func (m *MsgBurnUndelegateResponse) Reset()         { *m = MsgBurnUndelegateResponse{} }
+func (m *MsgBurnUndelegateResponse) String() string { return proto.CompactTextString(m) }
+func (*MsgBurnUndelegateResponse) ProtoMessage()    {}
+func (*MsgBurnUndelegateResponse) Descriptor() ([]byte, []int) {
+	return fileDescriptor_738981106e50f269, []int{5}
+}
+func (m *MsgBurnUndelegateResponse) XXX_Unmarshal(b []byte) error {
+	return m.Unmarshal(b)
+}
+func (m *MsgBurnUndelegateResponse) XXX_Marshal(b []byte, deterministic bool) ([]byte, error) {
+	if deterministic {
+		return xxx_messageInfo_MsgBurnUndelegateResponse.Marshal(b, m, deterministic)
+	} else {
+		b = b[:cap(b)]
+		n, err := m.MarshalToSizedBuffer(b)
+		if err != nil {
+			return nil, err
+		}
+		return b[:n], nil
+	}
+}
+func (m *MsgBurnUndelegateResponse) XXX_Merge(src proto.Message) {
+	xxx_messageInfo_MsgBurnUndelegateResponse.Merge(m, src)
+}
+func (m *MsgBurnUndelegateResponse) XXX_Size() int {
+	return m.Size()
+}
+func (m *MsgBurnUndelegateResponse) XXX_DiscardUnknown() {
+	xxx_messageInfo_MsgBurnUndelegateResponse.DiscardUnknown(m)
+}
+
+var xxx_messageInfo_MsgBurnUndelegateResponse proto.InternalMessageInfo
+
+func (m *MsgBurnUndelegateResponse) GetUnbondingAmount() types.Coin {
+	if m != nil {
+		return m.UnbondingAmount
+	}
+	return types.Coin{}
+}
+
+func (m *MsgBurnUndelegateResponse) GetCompletionTime() time.Time {
+	if m != nil {
+		return m.CompletionTime
+	}
+	return time.Time{}
+}
+
 func init() {
 	proto.RegisterType((*MsgMintDerivative)(nil), "kava.liquid.v1beta1.MsgMintDerivative")
 	proto.RegisterType((*MsgMintDerivativeResponse)(nil), "kava.liquid.v1beta1.MsgMintDerivativeResponse")
 	proto.RegisterType((*MsgBurnDerivative)(nil), "kava.liquid.v1beta1.MsgBurnDerivative")
 	proto.RegisterType((*MsgBurnDerivativeResponse)(nil), "kava.liquid.v1beta1.MsgBurnDerivativeResponse")
+	proto.RegisterType((*MsgBurnUndelegate)(nil), "kava.liquid.v1beta1.MsgBurnUndelegate")
+	proto.RegisterType((*MsgBurnUndelegateResponse)(nil), "kava.liquid.v1beta1.MsgBurnUndelegateResponse")
 }
 
 func init() { proto.RegisterFile("kava/liquid/v1beta1/tx.proto", fileDescriptor_738981106e50f269) }
 
 var fileDescriptor_738981106e50f269 = []byte{
-	// 421 bytes of a gzipped FileDescriptorProto
-	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xcc, 0x53, 0xbd, 0xae, 0xda, 0x30,
-	0x14, 0x8e, 0x7b, 0x2b, 0x54, 0x5c, 0xe9, 0x4a, 0x4d, 0xef, 0x10, 0xd0, 0x55, 0x40, 0x0c, 0x88,
-	0x25, 0x4e, 0xa1, 0x43, 0x87, 0x76, 0x69, 0xca, 0xca, 0x92, 0x2e, 0xa8, 0x4b, 0xe5, 0x24, 0x56,
-	0xb0, 0x00, 0x9b, 0xda, 0x4e, 0x44, 0xdf, 0xa2, 0x0f, 0xd0, 0xc7, 0xe0, 0x21, 0x18, 0x11, 0x53,
-	0xdb, 0x01, 0x55, 0xf0, 0x22, 0x55, 0x12, 0x13, 0xca, 0x9f, 0xc4, 0x78, 0x27, 0xdb, 0xe7, 0x3b,
-	0xdf, 0xf1, 0xf9, 0xbe, 0x63, 0xc3, 0xc7, 0x31, 0x4e, 0xb1, 0x3b, 0xa1, 0xdf, 0x12, 0x1a, 0xb9,
-	0x69, 0x37, 0x20, 0x0a, 0x77, 0x5d, 0x35, 0x47, 0x33, 0xc1, 0x15, 0x37, 0x5f, 0x67, 0x28, 0x2a,
-	0x50, 0xa4, 0xd1, 0xba, 0x1d, 0x72, 0x39, 0xe5, 0xd2, 0x0d, 0xb0, 0x24, 0x25, 0x25, 0xe4, 0x94,
-	0x15, 0xa4, 0x7a, 0xad, 0xc0, 0xbf, 0xe6, 0x27, 0xb7, 0x38, 0x68, 0xe8, 0x21, 0xe6, 0x31, 0x2f,
-	0xe2, 0xd9, 0xae, 0x88, 0xb6, 0x7e, 0x02, 0xf8, 0x6a, 0x20, 0xe3, 0x01, 0x65, 0xaa, 0x4f, 0x04,
-	0x4d, 0xb1, 0xa2, 0x29, 0x31, 0xdf, 0xc0, 0x8a, 0x24, 0x2c, 0x22, 0xc2, 0x02, 0x4d, 0xd0, 0xa9,
-	0x7a, 0xd6, 0x7a, 0xe1, 0x3c, 0xe8, 0x6a, 0x1f, 0xa3, 0x48, 0x10, 0x29, 0x3f, 0x2b, 0x41, 0x59,
-	0xec, 0xeb, 0x3c, 0xf3, 0x11, 0x56, 0x53, 0x3c, 0xa1, 0x11, 0x56, 0x5c, 0x58, 0xcf, 0x32, 0x92,
-	0x7f, 0x08, 0x98, 0xef, 0x60, 0x05, 0x4f, 0x79, 0xc2, 0x94, 0x75, 0xd7, 0x04, 0x9d, 0x97, 0xbd,
-	0x1a, 0xd2, 0xc5, 0x32, 0x1d, 0x7b, 0x71, 0xe8, 0x13, 0xa7, 0xcc, 0x7b, 0xbe, 0xdc, 0x34, 0x0c,
-	0x5f, 0xa7, 0xb7, 0x86, 0xb0, 0x76, 0xd6, 0x9d, 0x4f, 0xe4, 0x8c, 0x33, 0x49, 0xcc, 0xf7, 0xf0,
-	0x85, 0x20, 0x21, 0xa1, 0x29, 0x89, 0xf2, 0x3e, 0x6f, 0xa8, 0x5b, 0x12, 0xf6, 0xc2, 0xbd, 0x44,
-	0xb0, 0xa7, 0x28, 0x3c, 0xc9, 0x85, 0x1f, 0x77, 0x57, 0x0a, 0x1f, 0x9e, 0x08, 0xaf, 0x7a, 0x1f,
-	0x32, 0xf2, 0x9f, 0x4d, 0xa3, 0x1d, 0x53, 0x35, 0x4a, 0x02, 0x14, 0xf2, 0xa9, 0x9e, 0xbe, 0x5e,
-	0x1c, 0x19, 0x8d, 0x5d, 0xf5, 0x7d, 0x46, 0x24, 0xea, 0x93, 0x70, 0xbd, 0x70, 0xa0, 0x6e, 0xa4,
-	0x4f, 0xc2, 0x83, 0x2b, 0xbd, 0xdf, 0x00, 0xde, 0x0d, 0x64, 0x6c, 0x8e, 0xe0, 0xfd, 0xc9, 0x93,
-	0x68, 0xa3, 0x0b, 0xef, 0x11, 0x9d, 0x0d, 0xa7, 0x8e, 0x6e, 0xcb, 0x2b, 0xb5, 0x8c, 0xe0, 0xfd,
-	0xc9, 0x0c, 0xae, 0xde, 0x74, 0x9c, 0x77, 0xfd, 0xa6, 0xcb, 0xae, 0x79, 0xde, 0x72, 0x6b, 0x83,
-	0xd5, 0xd6, 0x06, 0x7f, 0xb7, 0x36, 0xf8, 0xb1, 0xb3, 0x8d, 0xd5, 0xce, 0x36, 0x7e, 0xed, 0x6c,
-	0xe3, 0x4b, 0xe7, 0x3f, 0xd7, 0xb2, 0x9a, 0xce, 0x04, 0x07, 0x32, 0xdf, 0xb9, 0xf3, 0xfd, 0xff,
-	0xcc, 0xbd, 0x0b, 0x2a, 0xf9, 0xaf, 0x79, 0xfb, 0x2f, 0x00, 0x00, 0xff, 0xff, 0x40, 0x82, 0xe3,
-	0xbf, 0xbb, 0x03, 0x00, 0x00,
+	// 540 bytes of a gzipped FileDescriptorProto
+	0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xcc, 0x54, 0xc1, 0x4e, 0xdb, 0x40,
+	0x10, 0x8d, 0xa1, 0x42, 0x64, 0x91, 0x42, 0xeb, 0x72, 0x48, 0x22, 0xe4, 0x20, 0x0e, 0x28, 0x97,
+	0xac, 0x4b, 0x7a, 0xe8, 0xa1, 0xbd, 0xe0, 0xe6, 0x54, 0x29, 0x97, 0xb4, 0x95, 0x50, 0x2f, 0xd1,
+	0xda, 0x9e, 0x6e, 0x56, 0xd8, 0xbb, 0xae, 0x77, 0x6d, 0xd1, 0xbf, 0xe0, 0x03, 0xfa, 0x19, 0xa8,
+	0x3f, 0xd0, 0x0b, 0x47, 0xc4, 0xa9, 0xea, 0x81, 0x56, 0xc9, 0x8f, 0x54, 0xb6, 0xd7, 0x0e, 0x24,
+	0x04, 0xe5, 0xc8, 0xc9, 0xde, 0x9d, 0x79, 0xf3, 0xe6, 0x8d, 0xdf, 0x18, 0xed, 0x9f, 0x91, 0x94,
+	0xd8, 0x01, 0xfb, 0x96, 0x30, 0xdf, 0x4e, 0x8f, 0x5d, 0x50, 0xe4, 0xd8, 0x56, 0xe7, 0x38, 0x8a,
+	0x85, 0x12, 0xe6, 0xcb, 0x2c, 0x8a, 0x8b, 0x28, 0xd6, 0xd1, 0xb6, 0xe5, 0x09, 0x19, 0x0a, 0x69,
+	0xbb, 0x44, 0x42, 0x05, 0xf1, 0x04, 0xe3, 0x05, 0xa8, 0xdd, 0x2a, 0xe2, 0xe3, 0xfc, 0x64, 0x17,
+	0x07, 0x1d, 0xda, 0xa3, 0x82, 0x8a, 0xe2, 0x3e, 0x7b, 0xd3, 0xb7, 0x1d, 0x2a, 0x04, 0x0d, 0xc0,
+	0xce, 0x4f, 0x6e, 0xf2, 0xd5, 0x56, 0x2c, 0x04, 0xa9, 0x48, 0x18, 0x15, 0x09, 0x87, 0x3f, 0x0c,
+	0xf4, 0x62, 0x28, 0xe9, 0x90, 0x71, 0x35, 0x80, 0x98, 0xa5, 0x44, 0xb1, 0x14, 0xcc, 0x57, 0x68,
+	0x4b, 0x02, 0xf7, 0x21, 0x6e, 0x1a, 0x07, 0x46, 0xb7, 0xee, 0x34, 0x6f, 0x2e, 0x7b, 0x7b, 0x9a,
+	0xee, 0xc4, 0xf7, 0x63, 0x90, 0xf2, 0xa3, 0x8a, 0x19, 0xa7, 0x23, 0x9d, 0x67, 0xee, 0xa3, 0x7a,
+	0x4a, 0x02, 0xe6, 0x13, 0x25, 0xe2, 0xe6, 0x46, 0x06, 0x1a, 0xcd, 0x2f, 0xcc, 0x37, 0x68, 0x8b,
+	0x84, 0x22, 0xe1, 0xaa, 0xb9, 0x79, 0x60, 0x74, 0x77, 0xfa, 0x2d, 0xac, 0x8b, 0x65, 0x42, 0x4b,
+	0xf5, 0xf8, 0xbd, 0x60, 0xdc, 0x79, 0x76, 0x75, 0xdb, 0xa9, 0x8d, 0x74, 0xfa, 0xe1, 0x29, 0x6a,
+	0x2d, 0x75, 0x37, 0x02, 0x19, 0x09, 0x2e, 0xc1, 0x7c, 0x8b, 0xb6, 0x63, 0xf0, 0x80, 0xa5, 0xe0,
+	0xe7, 0x7d, 0xae, 0x51, 0xb7, 0x02, 0x94, 0xc2, 0x9d, 0x24, 0xe6, 0x4f, 0x51, 0x78, 0x92, 0x0b,
+	0xbf, 0xdf, 0x5d, 0x25, 0xfc, 0x74, 0x41, 0x78, 0xdd, 0x79, 0x97, 0x81, 0xff, 0xdc, 0x76, 0x8e,
+	0x28, 0x53, 0x93, 0xc4, 0xc5, 0x9e, 0x08, 0xb5, 0x3d, 0xf4, 0xa3, 0x27, 0xfd, 0x33, 0x5b, 0x7d,
+	0x8f, 0x40, 0xe2, 0x01, 0x78, 0x37, 0x97, 0x3d, 0xa4, 0x1b, 0x19, 0x80, 0xf7, 0xf0, 0x54, 0x3e,
+	0x73, 0x1f, 0x02, 0xa0, 0x44, 0x3d, 0xa1, 0xa9, 0xfc, 0x34, 0xaa, 0xb1, 0xcc, 0xdb, 0xab, 0xc6,
+	0xf2, 0x01, 0x3d, 0x4f, 0xb8, 0x2b, 0xb8, 0xcf, 0x38, 0x1d, 0x6b, 0x82, 0x35, 0x7d, 0xb1, 0x5b,
+	0x01, 0x4f, 0x72, 0x9c, 0x39, 0x44, 0xbb, 0x9e, 0x08, 0xa3, 0x00, 0x14, 0x13, 0x7c, 0x9c, 0x6d,
+	0x4d, 0x2e, 0x63, 0xa7, 0xdf, 0xc6, 0xc5, 0x4a, 0xe1, 0x72, 0xa5, 0xf0, 0xa7, 0x72, 0xa5, 0x9c,
+	0xed, 0xac, 0xd6, 0xc5, 0xdf, 0x8e, 0x31, 0x6a, 0xcc, 0xc1, 0x59, 0xb8, 0xff, 0x6b, 0x03, 0x6d,
+	0x0e, 0x25, 0x35, 0x27, 0xa8, 0xb1, 0xb0, 0x6a, 0x47, 0xf8, 0x81, 0x1f, 0x01, 0x5e, 0x32, 0x7d,
+	0x1b, 0xaf, 0x97, 0x57, 0x0d, 0x63, 0x82, 0x1a, 0x0b, 0xde, 0x5e, 0xc9, 0x74, 0x3f, 0x6f, 0x35,
+	0xd3, 0x0a, 0x37, 0x6a, 0xa6, 0x3b, 0x7e, 0x79, 0x94, 0x69, 0x9e, 0xf7, 0x38, 0xd3, 0xf2, 0x07,
+	0x76, 0x9c, 0xab, 0xa9, 0x65, 0x5c, 0x4f, 0x2d, 0xe3, 0xdf, 0xd4, 0x32, 0x2e, 0x66, 0x56, 0xed,
+	0x7a, 0x66, 0xd5, 0x7e, 0xcf, 0xac, 0xda, 0x97, 0xee, 0x1d, 0xdf, 0x67, 0x35, 0x7b, 0x01, 0x71,
+	0x65, 0xfe, 0x66, 0x9f, 0x97, 0xbf, 0xe0, 0xdc, 0xfd, 0xee, 0x56, 0xfe, 0xdd, 0x5e, 0xff, 0x0f,
+	0x00, 0x00, 0xff, 0xff, 0xd6, 0x9a, 0x0b, 0xcc, 0x9e, 0x05, 0x00, 0x00,
 }
 
 // Reference imports to suppress errors if they are not otherwise used.
@@ -300,6 +432,8 @@ type MsgClient interface {
 	MintDerivative(ctx context.Context, in *MsgMintDerivative, opts ...grpc.CallOption) (*MsgMintDerivativeResponse, error)
 	// BurnDerivative defines a method for converting staking deriviatives into a delegation.
 	BurnDerivative(ctx context.Context, in *MsgBurnDerivative, opts ...grpc.CallOption) (*MsgBurnDerivativeResponse, error)
+	// BurnUndelegate burns wallet derivatives and starts unbonding the restored shares.
+	BurnUndelegate(ctx context.Context, in *MsgBurnUndelegate, opts ...grpc.CallOption) (*MsgBurnUndelegateResponse, error)
 }
 
 type msgClient struct {
@@ -328,12 +462,23 @@ func (c *msgClient) BurnDerivative(ctx context.Context, in *MsgBurnDerivative, o
 	return out, nil
 }
 
+func (c *msgClient) BurnUndelegate(ctx context.Context, in *MsgBurnUndelegate, opts ...grpc.CallOption) (*MsgBurnUndelegateResponse, error) {
+	out := new(MsgBurnUndelegateResponse)
+	err := c.cc.Invoke(ctx, "/kava.liquid.v1beta1.Msg/BurnUndelegate", in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // MsgServer is the server API for Msg service.
 type MsgServer interface {
 	// MintDerivative defines a method for converting a delegation into staking deriviatives.
 	MintDerivative(context.Context, *MsgMintDerivative) (*MsgMintDerivativeResponse, error)
 	// BurnDerivative defines a method for converting staking deriviatives into a delegation.
 	BurnDerivative(context.Context, *MsgBurnDerivative) (*MsgBurnDerivativeResponse, error)
+	// BurnUndelegate burns wallet derivatives and starts unbonding the restored shares.
+	BurnUndelegate(context.Context, *MsgBurnUndelegate) (*MsgBurnUndelegateResponse, error)
 }
 
 // UnimplementedMsgServer can be embedded to have forward compatible implementations.
@@ -345,6 +490,9 @@ func (*UnimplementedMsgServer) MintDerivative(ctx context.Context, req *MsgMintD
 }
 func (*UnimplementedMsgServer) BurnDerivative(ctx context.Context, req *MsgBurnDerivative) (*MsgBurnDerivativeResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method BurnDerivative not implemented")
+}
+func (*UnimplementedMsgServer) BurnUndelegate(ctx context.Context, req *MsgBurnUndelegate) (*MsgBurnUndelegateResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method BurnUndelegate not implemented")
 }
 
 func RegisterMsgServer(s grpc1.Server, srv MsgServer) {
@@ -387,6 +535,24 @@ func _Msg_BurnDerivative_Handler(srv interface{}, ctx context.Context, dec func(
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Msg_BurnUndelegate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgBurnUndelegate)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).BurnUndelegate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: "/kava.liquid.v1beta1.Msg/BurnUndelegate",
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).BurnUndelegate(ctx, req.(*MsgBurnUndelegate))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 var Msg_serviceDesc = _Msg_serviceDesc
 var _Msg_serviceDesc = grpc.ServiceDesc{
 	ServiceName: "kava.liquid.v1beta1.Msg",
@@ -399,6 +565,10 @@ var _Msg_serviceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "BurnDerivative",
 			Handler:    _Msg_BurnDerivative_Handler,
+		},
+		{
+			MethodName: "BurnUndelegate",
+			Handler:    _Msg_BurnUndelegate_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
@@ -565,6 +735,94 @@ func (m *MsgBurnDerivativeResponse) MarshalToSizedBuffer(dAtA []byte) (int, erro
 	return len(dAtA) - i, nil
 }
 
+func (m *MsgBurnUndelegate) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgBurnUndelegate) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgBurnUndelegate) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	{
+		size, err := m.Amount.MarshalToSizedBuffer(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = encodeVarintTx(dAtA, i, uint64(size))
+	}
+	i--
+	dAtA[i] = 0x1a
+	if len(m.Validator) > 0 {
+		i -= len(m.Validator)
+		copy(dAtA[i:], m.Validator)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Validator)))
+		i--
+		dAtA[i] = 0x12
+	}
+	if len(m.Sender) > 0 {
+		i -= len(m.Sender)
+		copy(dAtA[i:], m.Sender)
+		i = encodeVarintTx(dAtA, i, uint64(len(m.Sender)))
+		i--
+		dAtA[i] = 0xa
+	}
+	return len(dAtA) - i, nil
+}
+
+func (m *MsgBurnUndelegateResponse) Marshal() (dAtA []byte, err error) {
+	size := m.Size()
+	dAtA = make([]byte, size)
+	n, err := m.MarshalToSizedBuffer(dAtA[:size])
+	if err != nil {
+		return nil, err
+	}
+	return dAtA[:n], nil
+}
+
+func (m *MsgBurnUndelegateResponse) MarshalTo(dAtA []byte) (int, error) {
+	size := m.Size()
+	return m.MarshalToSizedBuffer(dAtA[:size])
+}
+
+func (m *MsgBurnUndelegateResponse) MarshalToSizedBuffer(dAtA []byte) (int, error) {
+	i := len(dAtA)
+	_ = i
+	var l int
+	_ = l
+	n5, err5 := github_com_cosmos_gogoproto_types.StdTimeMarshalTo(m.CompletionTime, dAtA[i-github_com_cosmos_gogoproto_types.SizeOfStdTime(m.CompletionTime):])
+	if err5 != nil {
+		return 0, err5
+	}
+	i -= n5
+	i = encodeVarintTx(dAtA, i, uint64(n5))
+	i--
+	dAtA[i] = 0x12
+	{
+		size, err := m.UnbondingAmount.MarshalToSizedBuffer(dAtA[:i])
+		if err != nil {
+			return 0, err
+		}
+		i -= size
+		i = encodeVarintTx(dAtA, i, uint64(size))
+	}
+	i--
+	dAtA[i] = 0xa
+	return len(dAtA) - i, nil
+}
+
 func encodeVarintTx(dAtA []byte, offset int, v uint64) int {
 	offset -= sovTx(v)
 	base := offset
@@ -632,6 +890,38 @@ func (m *MsgBurnDerivativeResponse) Size() (n int) {
 	var l int
 	_ = l
 	l = m.Received.Size()
+	n += 1 + l + sovTx(uint64(l))
+	return n
+}
+
+func (m *MsgBurnUndelegate) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = len(m.Sender)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = len(m.Validator)
+	if l > 0 {
+		n += 1 + l + sovTx(uint64(l))
+	}
+	l = m.Amount.Size()
+	n += 1 + l + sovTx(uint64(l))
+	return n
+}
+
+func (m *MsgBurnUndelegateResponse) Size() (n int) {
+	if m == nil {
+		return 0
+	}
+	var l int
+	_ = l
+	l = m.UnbondingAmount.Size()
+	n += 1 + l + sovTx(uint64(l))
+	l = github_com_cosmos_gogoproto_types.SizeOfStdTime(m.CompletionTime)
 	n += 1 + l + sovTx(uint64(l))
 	return n
 }
@@ -1079,6 +1369,269 @@ func (m *MsgBurnDerivativeResponse) Unmarshal(dAtA []byte) error {
 				return io.ErrUnexpectedEOF
 			}
 			if err := m.Received.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgBurnUndelegate) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgBurnUndelegate: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgBurnUndelegate: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Sender", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Sender = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Validator", wireType)
+			}
+			var stringLen uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				stringLen |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			intStringLen := int(stringLen)
+			if intStringLen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + intStringLen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			m.Validator = string(dAtA[iNdEx:postIndex])
+			iNdEx = postIndex
+		case 3:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field Amount", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			if err := m.Amount.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		default:
+			iNdEx = preIndex
+			skippy, err := skipTx(dAtA[iNdEx:])
+			if err != nil {
+				return err
+			}
+			if (skippy < 0) || (iNdEx+skippy) < 0 {
+				return ErrInvalidLengthTx
+			}
+			if (iNdEx + skippy) > l {
+				return io.ErrUnexpectedEOF
+			}
+			iNdEx += skippy
+		}
+	}
+
+	if iNdEx > l {
+		return io.ErrUnexpectedEOF
+	}
+	return nil
+}
+func (m *MsgBurnUndelegateResponse) Unmarshal(dAtA []byte) error {
+	l := len(dAtA)
+	iNdEx := 0
+	for iNdEx < l {
+		preIndex := iNdEx
+		var wire uint64
+		for shift := uint(0); ; shift += 7 {
+			if shift >= 64 {
+				return ErrIntOverflowTx
+			}
+			if iNdEx >= l {
+				return io.ErrUnexpectedEOF
+			}
+			b := dAtA[iNdEx]
+			iNdEx++
+			wire |= uint64(b&0x7F) << shift
+			if b < 0x80 {
+				break
+			}
+		}
+		fieldNum := int32(wire >> 3)
+		wireType := int(wire & 0x7)
+		if wireType == 4 {
+			return fmt.Errorf("proto: MsgBurnUndelegateResponse: wiretype end group for non-group")
+		}
+		if fieldNum <= 0 {
+			return fmt.Errorf("proto: MsgBurnUndelegateResponse: illegal tag %d (wire type %d)", fieldNum, wire)
+		}
+		switch fieldNum {
+		case 1:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field UnbondingAmount", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			if err := m.UnbondingAmount.Unmarshal(dAtA[iNdEx:postIndex]); err != nil {
+				return err
+			}
+			iNdEx = postIndex
+		case 2:
+			if wireType != 2 {
+				return fmt.Errorf("proto: wrong wireType = %d for field CompletionTime", wireType)
+			}
+			var msglen int
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return ErrIntOverflowTx
+				}
+				if iNdEx >= l {
+					return io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				msglen |= int(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			if msglen < 0 {
+				return ErrInvalidLengthTx
+			}
+			postIndex := iNdEx + msglen
+			if postIndex < 0 {
+				return ErrInvalidLengthTx
+			}
+			if postIndex > l {
+				return io.ErrUnexpectedEOF
+			}
+			if err := github_com_cosmos_gogoproto_types.StdTimeUnmarshal(&m.CompletionTime, dAtA[iNdEx:postIndex]); err != nil {
 				return err
 			}
 			iNdEx = postIndex

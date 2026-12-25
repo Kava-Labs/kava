@@ -416,6 +416,8 @@
 - [kava/liquid/v1beta1/tx.proto](#kava/liquid/v1beta1/tx.proto)
     - [MsgBurnDerivative](#kava.liquid.v1beta1.MsgBurnDerivative)
     - [MsgBurnDerivativeResponse](#kava.liquid.v1beta1.MsgBurnDerivativeResponse)
+    - [MsgBurnUndelegate](#kava.liquid.v1beta1.MsgBurnUndelegate)
+    - [MsgBurnUndelegateResponse](#kava.liquid.v1beta1.MsgBurnUndelegateResponse)
     - [MsgMintDerivative](#kava.liquid.v1beta1.MsgMintDerivative)
     - [MsgMintDerivativeResponse](#kava.liquid.v1beta1.MsgMintDerivativeResponse)
   
@@ -5766,6 +5768,39 @@ MsgBurnDerivativeResponse defines the Msg/BurnDerivative response type.
 
 
 
+<a name="kava.liquid.v1beta1.MsgBurnUndelegate"></a>
+
+### MsgBurnUndelegate
+MsgBurnUndelegate starts unbonding an exact amount of wallet derivatives.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| `sender` | [string](#string) |  | sender owns the derivatives and receives the unbonding balance. |
+| `validator` | [string](#string) |  | validator backs the derivatives being burned. |
+| `amount` | [cosmos.base.v1beta1.Coin](#cosmos.base.v1beta1.Coin) |  | amount is a positive quantity of the validator's derivative denomination. |
+
+
+
+
+
+
+<a name="kava.liquid.v1beta1.MsgBurnUndelegateResponse"></a>
+
+### MsgBurnUndelegateResponse
+MsgBurnUndelegateResponse reports the newly created unbonding credit.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| `unbonding_amount` | [cosmos.base.v1beta1.Coin](#cosmos.base.v1beta1.Coin) |  | unbonding_amount is the increase in the sender's unbonding balance. |
+| `completion_time` | [google.protobuf.Timestamp](#google.protobuf.Timestamp) |  | completion_time is when the unbonding period is scheduled to end. |
+
+
+
+
+
+
 <a name="kava.liquid.v1beta1.MsgMintDerivative"></a>
 
 ### MsgMintDerivative
@@ -5813,6 +5848,7 @@ Msg defines the liquid Msg service.
 | ----------- | ------------ | ------------- | ------------| ------- | -------- |
 | `MintDerivative` | [MsgMintDerivative](#kava.liquid.v1beta1.MsgMintDerivative) | [MsgMintDerivativeResponse](#kava.liquid.v1beta1.MsgMintDerivativeResponse) | MintDerivative defines a method for converting a delegation into staking deriviatives. | |
 | `BurnDerivative` | [MsgBurnDerivative](#kava.liquid.v1beta1.MsgBurnDerivative) | [MsgBurnDerivativeResponse](#kava.liquid.v1beta1.MsgBurnDerivativeResponse) | BurnDerivative defines a method for converting staking deriviatives into a delegation. | |
+| `BurnUndelegate` | [MsgBurnUndelegate](#kava.liquid.v1beta1.MsgBurnUndelegate) | [MsgBurnUndelegateResponse](#kava.liquid.v1beta1.MsgBurnUndelegateResponse) | BurnUndelegate burns wallet derivatives and starts unbonding the restored shares. | |
 
  <!-- end services -->
 

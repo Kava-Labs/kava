@@ -191,6 +191,18 @@ func (f *exitOrderFixture) upgradeAndBurn(t *testing.T, a *App, prior, repair bo
 	}
 	f.commit(t, a)
 	c = nextProtocolBlock(t, a, &f.header, f.votes)
+	// Preview the guarded wallet exit at exactly the same rate. Unbonding
+	// the two restored shares credits one ukava even when the separate
+	// one-ukava SDK request below will credit zero.
+	exit := liquid.NewMsgBurnUndelegate(f.holder.addr, f.validator, f.wallet)
+	_, result, err := a.Simulate(f.holder.signedTx(t, a, c, &exit))
+	require.NoError(t, err)
+	require.Len(t, result.MsgResponses, 1)
+	var receipt liquid.MsgBurnUndelegateResponse
+	require.NoError(t, receipt.Unmarshal(result.MsgResponses[0].Value))
+	require.Equal(t, ukava(1), receipt.UnbondingAmount)
+	require.Equal(t, f.wallet, a.bankKeeper.GetBalance(c, f.holder.addr, f.wallet.Denom))
+
 	burn := liquid.NewMsgBurnDerivative(f.holder.addr, f.validator, f.wallet)
 	f.deliver(t, a, c, f.holder, "burn", &burn)
 	d, ok := a.stakingKeeper.GetDelegation(c, f.holder.addr, f.validator)
