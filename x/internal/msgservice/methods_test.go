@@ -11,10 +11,12 @@ import (
 )
 
 func TestOnly(t *testing.T) {
-	burn := msgservice.Only(liquid.Msg_serviceDesc, "BurnDerivative")
-	require.Len(t, burn.Methods, 1)
+	burn := msgservice.Only(liquid.Msg_serviceDesc, "BurnDerivative", "BurnUndelegate")
+	require.Len(t, burn.Methods, 2)
 	require.Equal(t, "BurnDerivative", burn.Methods[0].MethodName)
-	require.Len(t, liquid.Msg_serviceDesc.Methods, 2)
+	require.Equal(t, "BurnUndelegate", burn.Methods[1].MethodName)
+	require.Len(t, liquid.Msg_serviceDesc.Methods, 3)
+	require.Equal(t, "MintDerivative", liquid.Msg_serviceDesc.Methods[0].MethodName)
 
 	desc := router.Msg_serviceDesc
 	exits := msgservice.Only(desc, "WithdrawBurn", "WithdrawBurnUndelegate")
