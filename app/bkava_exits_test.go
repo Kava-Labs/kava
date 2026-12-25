@@ -236,6 +236,8 @@ func (f bkavaFixture) checkRejectedExits(t *testing.T, app *App, ctx sdk.Context
 	}
 	burn := liquid.NewMsgBurnDerivative(alice.addr, alice.validator, f.coin(7))
 	reject(sdkerrors.ErrInsufficientFunds, &burn)
+	unbond := liquid.NewMsgBurnUndelegate(alice.addr, alice.validator, f.coin(7))
+	reject(sdkerrors.ErrInsufficientFunds, &unbond)
 
 	wrongDenom := savings.NewMsgWithdraw(alice.addr, sdk.NewCoins(ukava(1)))
 	reject(savings.ErrInvalidWithdrawDenom, &wrongDenom)

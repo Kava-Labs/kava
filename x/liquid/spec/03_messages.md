@@ -4,76 +4,45 @@ order: 3
 
 # Messages
 
-`bkava` is minted using `MsgMintDerivative`.
+Both wallet exits take a sender, a validator and a positive integer amount
+in the validator's bKAVA denomination. The sender must have enough spendable
+bKAVA, and Liquid must have enough backing shares on that validator. The
+restored shares must be worth at least one whole ukava.
 
-
-```go
-// MsgMintDerivative defines the Msg/MintDerivative request type.
-type MsgMintDerivative struct {
-	// sender is the owner of the delegation to be converted
-	Sender string `protobuf:"bytes,1,opt,name=sender,proto3" json:"sender,omitempty"`
-	// validator is the validator of the delegation to be converted
-	Validator string `protobuf:"bytes,2,opt,name=validator,proto3" json:"validator,omitempty"`
-	// amount is the quantity of staked assets to be converted
-	Amount types.Coin `protobuf:"bytes,3,opt,name=amount,proto3" json:"amount"`
-}
-```
-
-### Actions
-
-* converts an existing delegation into bkava tokens
-* delegation is transferred from the sender to a module account
-* validator specific bkava are minted and sent to the sender
-
-### Example:
-
-```jsonc
+```json
 {
-  // user who owns the delegation
-  "sender": "kava10wlnqzyss4accfqmyxwx5jy5x9nfkwh6qm7n4t",
-  // validator the user has delegated to
+  "sender": "kava1gepm4nwzz40gtpur93alv9f9wm5ht4l0hzzw9d",
   "validator": "kavavaloper1ypjp0m04pyp73hwgtc0dgkx0e9rrydeckewa42",
-  // amount of staked ukava to be converted into bkava
   "amount": {
-    "amount": "1000000000",
-    "denom": "ukava"
+    "amount": "1234000000",
+    "denom": "bkava-kavavaloper1ypjp0m04pyp73hwgtc0dgkx0e9rrydeckewa42"
   }
 }
 ```
 
-`bkava` can be burned using `MsgBurnDerivative`.
+## MsgBurnDerivative
 
-```go
-// MsgBurnDerivative defines the Msg/BurnDerivative request type.
-type MsgBurnDerivative struct {
-	// sender is the owner of the derivatives to be converted
-	Sender string `protobuf:"bytes,1,opt,name=sender,proto3" json:"sender,omitempty"`
-	// validator is the validator of the derivatives to be converted
-	Validator string `protobuf:"bytes,2,opt,name=validator,proto3" json:"validator,omitempty"`
-	// amount is the quantity of derivatives to be converted
-	Amount types.Coin `protobuf:"bytes,3,opt,name=amount,proto3" json:"amount"`
-}
-```
+`kava tx liquid burn [amount]` restores one staking share per bKAVA base
+unit to the sender's delegation. The response reports the shares received.
+The delegation remains staked until the holder chooses to undelegate.
 
-### Actions
+## MsgBurnUndelegate
 
-* converts bkava tokens into a delegation
-* bkava is burned
-* a delegation equal to number of bkava is transferred to user
+`kava tx liquid burn-undelegate [amount]` restores the shares and immediately
+starts the standard staking unbonding period for just those shares. Existing
+delegation shares stay in place. A grant for `MsgBurnDerivative` does not
+authorize this message.
 
+The response reports the actual increase in the unbonding balance and the
+scheduled completion time. If staking rejects the request or the increase
+is zero, the entire message rolls back, including the burn. Normal transaction
+fees can still apply.
 
-### Example
+Staking rounds each unbonding to whole ukava. Splitting an exit can reduce
+the total credit or leave a balance too small to redeem on its own. Slashing
+during unbonding may also reduce the eventual payment.
 
-```jsonc
-{
-  // user who owns the bkava
-  "sender": "kava10wlnqzyss4accfqmyxwx5jy5x9nfkwh6qm7n4t",
-  // the amount of bkava the user wants to convert back into normal staked kava
-  "amount": {
-    "amount": "1234000000",
-    "denom": "bkava-kavavaloper1ypjp0m04pyp73hwgtc0dgkx0e9rrydeckewa42"
-  },
-  // the validator behind the bkava, this address must match the one embedded in the bkava denom above
-  "validator": "kavavaloper1ypjp0m04pyp73hwgtc0dgkx0e9rrydeckewa42"
-}
-```
+## Historical messages
+
+`MsgMintDerivative` remains registered for historical decoding. It has no
+executable transaction route.

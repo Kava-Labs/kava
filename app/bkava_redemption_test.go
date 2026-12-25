@@ -94,6 +94,8 @@ func TestBKAVAFractionalWithdrawal(t *testing.T) {
 		reject(router.NewMsgWithdrawBurnUndelegate(alice.addr, alice.validator, ukava(2)), earn.ErrInsufficientValue)
 		burn := liquid.NewMsgBurnDerivative(alice.addr, validator, sdk.NewInt64Coin(wallet.Denom, 1))
 		reject(&burn, liquid.ErrUntransferableShares)
+		unbond := liquid.NewMsgBurnUndelegate(alice.addr, validator, burn.Amount)
+		reject(&unbond, liquid.ErrUntransferableShares)
 
 		alice.deliver(t, app, ctx, earn.NewMsgWithdraw(alice.addr.String(), quoted, earn.STRATEGY_TYPE_SAVINGS))
 		balance = balance.Add(quoted)
