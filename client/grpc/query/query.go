@@ -26,7 +26,6 @@ import (
 	feemarkettypes "github.com/evmos/ethermint/x/feemarket/types"
 
 	auctiontypes "github.com/kava-labs/kava/x/auction/types"
-	bep3types "github.com/kava-labs/kava/x/bep3/types"
 	cdptypes "github.com/kava-labs/kava/x/cdp/types"
 	committeetypes "github.com/kava-labs/kava/x/committee/types"
 	communitytypes "github.com/kava-labs/kava/x/community/types"
@@ -71,7 +70,6 @@ type QueryClient struct {
 	// kava module query clients
 
 	Auction   auctiontypes.QueryClient
-	Bep3      bep3types.QueryClient
 	Cdp       cdptypes.QueryClient
 	Committee committeetypes.QueryClient
 	Community communitytypes.QueryClient
@@ -115,7 +113,6 @@ func NewQueryClient(grpcEndpoint string) (*QueryClient, error) {
 		IbcTransfer: ibctransfertypes.NewQueryClient(conn),
 
 		Auction:   auctiontypes.NewQueryClient(conn),
-		Bep3:      bep3types.NewQueryClient(conn),
 		Cdp:       cdptypes.NewQueryClient(conn),
 		Committee: committeetypes.NewQueryClient(conn),
 		Community: communitytypes.NewQueryClient(conn),

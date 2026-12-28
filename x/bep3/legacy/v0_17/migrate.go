@@ -3,8 +3,17 @@ package v0_16
 import (
 	"fmt"
 
-	"github.com/kava-labs/kava/x/bep3/types"
+	"github.com/cosmos/gogoproto/proto"
+
+	types "github.com/kava-labs/kava/x/bep3/internal/v1"
 )
+
+// Only the legacy JSON migration needs enum names. The live app imports
+// the frozen wire types directly and does not register the old schema.
+func init() {
+	proto.RegisterEnum("kava.bep3.v1beta1.SwapStatus", types.SwapStatus_name, types.SwapStatus_value)
+	proto.RegisterEnum("kava.bep3.v1beta1.SwapDirection", types.SwapDirection_name, types.SwapDirection_value)
+}
 
 // resetSwapForZeroHeight updates swap expiry/close heights to work when the chain height is reset to zero.
 func resetSwapForZeroHeight(swap types.AtomicSwap) types.AtomicSwap {

@@ -56,7 +56,6 @@ func TestNewQueryClient_ValidClient(t *testing.T) {
 
 		// validate kava clients
 		require.NotNil(t, client.Auction)
-		require.NotNil(t, client.Bep3)
 		require.NotNil(t, client.Cdp)
 		require.NotNil(t, client.Committee)
 		require.NotNil(t, client.Community)

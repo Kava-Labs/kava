@@ -2,7 +2,6 @@ package app
 
 import (
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"math/big"
 	"testing"
@@ -13,7 +12,6 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/stretchr/testify/require"
 
-	bep3types "github.com/kava-labs/kava/x/bep3/types"
 	evmutiltypes "github.com/kava-labs/kava/x/evmutil/types"
 )
 
@@ -97,18 +95,11 @@ func bep3Balances(t *testing.T, app *App, ctx sdk.Context, supply sdk.Coin) (int
 func TestBEP3ConversionsWithoutSwapAssets(t *testing.T) {
 	genesis := internalTestnetGenesis(t)
 	config := MakeEncodingConfig()
-	var state GenesisState
-	require.NoError(t, json.Unmarshal(genesis.AppState, &state))
-	state[bep3types.ModuleName] = ModuleBasics.DefaultGenesis(config.Marshaler)[bep3types.ModuleName]
-	var err error
-	genesis.AppState, err = json.Marshal(state)
-	require.NoError(t, err)
 	withApp := newProtocolAppRunner(t, genesis.ChainID, config)
 	withApp(func(app *App) {
 		header, votes := initInternalTestnet(t, app, genesis)
 		parent := nextProtocolBlock(t, app, &header, votes)
-		require.Empty(t, app.bep3Keeper.GetParams(parent).AssetParams)
-		require.Empty(t, app.bep3Keeper.GetAllAssetSupplies(parent))
+		requireBEP3Retired(t, app, parent)
 		owner := sdk.AccAddress("conversion recipient")
 		evmOwner := evmutiltypes.BytesToInternalEVMAddress(owner)
 		k := app.evmutilKeeper

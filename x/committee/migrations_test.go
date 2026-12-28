@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/kava-labs/kava/app"
+	bep3 "github.com/kava-labs/kava/x/bep3/types"
 	"github.com/kava-labs/kava/x/committee"
 	"github.com/kava-labs/kava/x/committee/types"
 	earn "github.com/kava-labs/kava/x/earn/types"
@@ -23,6 +24,7 @@ import (
 )
 
 func TestRetiredParamsPermissions(t *testing.T) {
+	t.Run("bep3", func(t *testing.T) { testRetiredParamsPermissions(t, bep3.ModuleName, "AssetParams") })
 	t.Run("kavadist", func(t *testing.T) { testRetiredParamsPermissions(t, kavadist.ModuleName, "Active") })
 	t.Run("incentive", func(t *testing.T) { testRetiredParamsPermissions(t, incentive.ModuleName, "ClaimEnd") })
 	t.Run("savings", func(t *testing.T) { testRetiredParamsPermissions(t, savings.ModuleName, "SupportedDenoms") })
@@ -77,6 +79,7 @@ func TestCommitteeParamMigrations(t *testing.T) {
 	t.Run("from v1", func(t *testing.T) { testCommitteeParamMigrations(t, 1) })
 	t.Run("from v2", func(t *testing.T) { testCommitteeParamMigrations(t, 2) })
 	t.Run("from v3", func(t *testing.T) { testCommitteeParamMigrations(t, 3) })
+	t.Run("from v4", func(t *testing.T) { testCommitteeParamMigrations(t, 4) })
 }
 
 func testCommitteeParamMigrations(t *testing.T, from uint64) {
@@ -85,15 +88,21 @@ func testCommitteeParamMigrations(t *testing.T, from uint64) {
 	k := a.GetCommitteeKeeper()
 	member := sdk.AccAddress("a committee member!!")
 	retired := types.AllowedParamsChange{Subspace: savings.ModuleName, Key: "SupportedDenoms"}
+	if from >= 4 {
+		retired = types.AllowedParamsChange{Subspace: bep3.ModuleName, Key: "AssetParams"}
+	}
 	keepEarn := types.AllowedParamsChange{Subspace: earn.ModuleName, Key: "AllowedVaults"}
 	// An independent parameter with a similar subspace name must still work.
-	live := types.AllowedParamsChange{Subspace: "savings2", Key: "Enabled"}
+	live := types.AllowedParamsChange{Subspace: retired.Subspace + "2", Key: "Enabled"}
 	space := a.GetParamsKeeper().Subspace(live.Subspace).WithKeyTable(paramtypes.NewKeyTable(
 		paramtypes.NewParamSetPair([]byte(live.Key), false, func(any) error { return nil }),
 	))
 	other := types.AllowedParamsChange{Subspace: "hard", Key: "Markets", SingleSubparamAllowedAttrs: []string{"active"}}
 	rules := types.AllowedParamsChanges{
-		retired, other, retired, live, keepEarn, {Subspace: savings.ModuleName, Key: "Unknown"},
+		retired, other, retired, live, keepEarn, {Subspace: retired.Subspace, Key: "Unknown"},
+	}
+	if from < 4 {
+		rules = append(rules, types.AllowedParamsChange{Subspace: bep3.ModuleName, Key: "AssetParams"})
 	}
 	if from < 3 {
 		rules = append(rules, types.AllowedParamsChange{Subspace: incentive.ModuleName, Key: "ClaimEnd"})
@@ -156,7 +165,7 @@ func assertCommitteeMigrations(t *testing.T, a app.TestApp, ctx sdk.Context, fro
 	manager.RegisterServices(cfg)
 	versions, err := manager.RunMigrations(ctx, cfg, module.VersionMap{types.ModuleName: from})
 	require.NoError(t, err)
-	require.Equal(t, module.VersionMap{types.ModuleName: 4}, versions)
+	require.Equal(t, module.VersionMap{types.ModuleName: 5}, versions)
 
 	gs := committee.ExportGenesis(ctx, k)
 	require.NoError(t, gs.Validate())

@@ -11,6 +11,7 @@ import (
 	proto "github.com/cosmos/gogoproto/proto"
 	"sigs.k8s.io/yaml"
 
+	bep3 "github.com/kava-labs/kava/x/bep3/types"
 	incentive "github.com/kava-labs/kava/x/incentive/types"
 	kavadist "github.com/kava-labs/kava/x/kavadist/types"
 	savings "github.com/kava-labs/kava/x/savings/types"
@@ -220,7 +221,7 @@ func (c BaseCommittee) Validate() error {
 		if change, ok := p.(*ParamsChangePermission); ok {
 			for _, rule := range change.AllowedParamsChanges {
 				switch rule.Subspace {
-				case kavadist.ModuleName, incentive.ModuleName, savings.ModuleName:
+				case kavadist.ModuleName, incentive.ModuleName, savings.ModuleName, bep3.ModuleName:
 					return fmt.Errorf("%s parameters are retired", rule.Subspace)
 				}
 			}

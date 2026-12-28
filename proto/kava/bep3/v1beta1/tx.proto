@@ -7,21 +7,8 @@ import "gogoproto/gogo.proto";
 
 option go_package = "github.com/kava-labs/kava/x/bep3/types";
 
-// Msg defines the bep3 Msg service.
-service Msg {
-  // CreateAtomicSwap defines a method for creating an atomic swap
-  rpc CreateAtomicSwap(MsgCreateAtomicSwap) returns (MsgCreateAtomicSwapResponse);
-
-  // ClaimAtomicSwap defines a method for claiming an atomic swap
-  rpc ClaimAtomicSwap(MsgClaimAtomicSwap) returns (MsgClaimAtomicSwapResponse);
-
-  // RefundAtomicSwap defines a method for refunding an atomic swap
-  rpc RefundAtomicSwap(MsgRefundAtomicSwap) returns (MsgRefundAtomicSwapResponse);
-}
-
-// MsgCreateAtomicSwap defines the Msg/CreateAtomicSwap request type.
+// MsgCreateAtomicSwap decodes historical atomic swaps. New swaps are disabled.
 message MsgCreateAtomicSwap {
-  option (gogoproto.goproto_stringer) = false;
   option (gogoproto.equal) = false;
   option (gogoproto.goproto_getters) = false;
 
@@ -41,9 +28,8 @@ message MsgCreateAtomicSwap {
 // MsgCreateAtomicSwapResponse defines the Msg/CreateAtomicSwap response type.
 message MsgCreateAtomicSwapResponse {}
 
-// MsgClaimAtomicSwap defines the Msg/ClaimAtomicSwap request type.
+// MsgClaimAtomicSwap decodes historical atomic swaps. New swaps are disabled.
 message MsgClaimAtomicSwap {
-  option (gogoproto.goproto_stringer) = false;
   option (gogoproto.equal) = false;
   option (gogoproto.goproto_getters) = false;
 
@@ -55,9 +41,8 @@ message MsgClaimAtomicSwap {
 // MsgClaimAtomicSwapResponse defines the Msg/ClaimAtomicSwap response type.
 message MsgClaimAtomicSwapResponse {}
 
-// MsgRefundAtomicSwap defines the Msg/RefundAtomicSwap request type.
+// MsgRefundAtomicSwap decodes historical atomic swaps. New swaps are disabled.
 message MsgRefundAtomicSwap {
-  option (gogoproto.goproto_stringer) = false;
   option (gogoproto.equal) = false;
   option (gogoproto.goproto_getters) = false;
 
