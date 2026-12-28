@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	sdkmath "cosmossdk.io/math"
 	tmdb "github.com/cometbft/cometbft-db"
 	abci "github.com/cometbft/cometbft/abci/types"
 	"github.com/cometbft/cometbft/libs/log"
+	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	"github.com/cosmos/cosmos-sdk/baseapp"
 	"github.com/cosmos/cosmos-sdk/codec"
 	cryptotypes "github.com/cosmos/cosmos-sdk/crypto/types"
@@ -19,11 +19,11 @@ import (
 	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	authz "github.com/cosmos/cosmos-sdk/x/authz"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
+	params "github.com/cosmos/cosmos-sdk/x/params/types"
 	evmtypes "github.com/evmos/ethermint/x/evm/types"
 	"github.com/stretchr/testify/require"
 
 	"github.com/kava-labs/kava/app"
-	bep3types "github.com/kava-labs/kava/x/bep3/types"
 	pricefeedtypes "github.com/kava-labs/kava/x/pricefeed/types"
 )
 
@@ -70,9 +70,17 @@ func TestAppAnteHandler_AuthorizedMempool(t *testing.T) {
 			sdk.NewCoins(sdk.NewInt64Coin("ukava", 1e9)),
 			testAddresses,
 		),
-		newBep3GenStateMulti(tApp.AppCodec(), deputy),
 		newPricefeedGenStateMulti(tApp.AppCodec(), oracles),
 	)
+
+	// Simulate CheckTx on a v1 store before the upgrade has deleted its
+	// parameters. A configured deputy no longer grants mempool access.
+	ctx := tApp.NewContext(true, tmproto.Header{ChainID: chainID, Height: 2})
+	assets := `[{"denom":"btcb","coin_id":"0","active":true,"deputy_address":"` + deputy.String() +
+		`","supply_limit":{"limit":"100000000000","time_limited":false,"time_period":"0","time_based_limit":"0"},` +
+		`"fixed_fee":"2","min_swap_amount":"3","max_swap_amount":"2000000000",` +
+		`"min_block_lock":"24686","max_block_lock":"86400"}]`
+	ctx.KVStore(tApp.GetKVStoreKey(params.StoreKey)).Set([]byte("bep3/AssetParams"), []byte(assets))
 
 	testcases := []struct {
 		name       string
@@ -93,10 +101,10 @@ func TestAppAnteHandler_AuthorizedMempool(t *testing.T) {
 			expectPass: true,
 		},
 		{
-			name:       "deputy",
+			name:       "former deputy",
 			address:    deputy,
 			privKey:    deputyKey,
-			expectPass: true,
+			expectPass: false,
 		},
 		{
 			name:       "manual",
@@ -139,7 +147,8 @@ func TestAppAnteHandler_AuthorizedMempool(t *testing.T) {
 			if tc.expectPass {
 				require.Zero(t, res.Code, res.Log)
 			} else {
-				require.NotZero(t, res.Code)
+				require.Equal(t, sdkerrors.ErrUnauthorized.ABCICode(), res.Code, res.Log)
+				require.Contains(t, res.Log, "no signers authorized for this mempool")
 			}
 		})
 	}
@@ -154,43 +163,6 @@ func newPricefeedGenStateMulti(cdc codec.JSONCodec, oracles []sdk.AccAddress) ap
 		},
 	}
 	return app.GenesisState{pricefeedtypes.ModuleName: cdc.MustMarshalJSON(&pfGenesis)}
-}
-
-func newBep3GenStateMulti(cdc codec.JSONCodec, deputyAddress sdk.AccAddress) app.GenesisState {
-	bep3Genesis := bep3types.GenesisState{
-		Params: bep3types.Params{
-			AssetParams: bep3types.AssetParams{
-				bep3types.AssetParam{
-					Denom:  "bnb",
-					CoinID: 714,
-					SupplyLimit: bep3types.SupplyLimit{
-						Limit:          sdkmath.NewInt(350000000000000),
-						TimeLimited:    false,
-						TimeBasedLimit: sdk.ZeroInt(),
-						TimePeriod:     time.Hour,
-					},
-					Active:        true,
-					DeputyAddress: deputyAddress,
-					FixedFee:      sdkmath.NewInt(1000),
-					MinSwapAmount: sdk.OneInt(),
-					MaxSwapAmount: sdkmath.NewInt(1000000000000),
-					MinBlockLock:  bep3types.DefaultMinBlockLock,
-					MaxBlockLock:  bep3types.DefaultMaxBlockLock,
-				},
-			},
-		},
-		Supplies: bep3types.AssetSupplies{
-			bep3types.NewAssetSupply(
-				sdk.NewCoin("bnb", sdk.ZeroInt()),
-				sdk.NewCoin("bnb", sdk.ZeroInt()),
-				sdk.NewCoin("bnb", sdk.ZeroInt()),
-				sdk.NewCoin("bnb", sdk.ZeroInt()),
-				time.Duration(0),
-			),
-		},
-		PreviousBlockTime: bep3types.DefaultPreviousBlockTime,
-	}
-	return app.GenesisState{bep3types.ModuleName: cdc.MustMarshalJSON(&bep3Genesis)}
 }
 
 func TestAppAnteHandler_RejectMsgsInAuthz(t *testing.T) {

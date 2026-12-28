@@ -33,7 +33,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/supply"
 
 	"github.com/kava-labs/kava/x/auction"
-	"github.com/kava-labs/kava/x/bep3"
+	bep3types "github.com/kava-labs/kava/x/bep3/types"
 	"github.com/kava-labs/kava/x/cdp"
 	"github.com/kava-labs/kava/x/committee"
 	incentivetypes "github.com/kava-labs/kava/x/incentive/types"
@@ -181,7 +181,7 @@ func TestAppImportExport(t *testing.T) {
 		{app.keys[params.StoreKey], newApp.keys[params.StoreKey], [][]byte{}},
 		{app.keys[gov.StoreKey], newApp.keys[gov.StoreKey], [][]byte{}},
 		{app.keys[auction.StoreKey], newApp.keys[auction.StoreKey], [][]byte{}},
-		{app.keys[bep3.StoreKey], newApp.keys[bep3.StoreKey], [][]byte{}},
+		{app.keys[bep3types.StoreKey], newApp.keys[bep3types.StoreKey], [][]byte{}},
 		{app.keys[cdp.StoreKey], newApp.keys[cdp.StoreKey], [][]byte{}},
 		{app.keys[incentivetypes.StoreKey], newApp.keys[incentivetypes.StoreKey], [][]byte{}},
 		{app.keys[kavadist.StoreKey], newApp.keys[kavadist.StoreKey], [][]byte{}},

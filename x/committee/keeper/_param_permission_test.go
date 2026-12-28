@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	sdkmath "cosmossdk.io/math"
 	abci "github.com/cometbft/cometbft/abci/types"
 	"github.com/cosmos/cosmos-sdk/codec"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -13,7 +12,6 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	"github.com/kava-labs/kava/app"
-	bep3types "github.com/kava-labs/kava/x/bep3/types"
 	cdptypes "github.com/kava-labs/kava/x/cdp/types"
 	"github.com/kava-labs/kava/x/committee/types"
 	pricefeedtypes "github.com/kava-labs/kava/x/pricefeed/types"
@@ -79,53 +77,6 @@ func (suite *PermissionTestSuite) TestSubParamChangePermission_Allows() {
 	testCDPParams.DebtParam = testDP
 	testCDPParams.GlobalDebtLimit = testCPs[0].DebtLimit.Add(testCPs[0].DebtLimit) // correct global debt limit to pass genesis validation
 
-	testDeputy, err := sdk.AccAddressFromBech32("kava1xy7hrjy9r0algz9w3gzm8u6mrpq97kwta747gj")
-	suite.Require().NoError(err)
-	// bep3 Asset Params
-	testAPs := bep3types.AssetParams{
-		bep3types.AssetParam{
-			Denom:  "bnb",
-			CoinID: 714,
-			SupplyLimit: bep3types.SupplyLimit{
-				Limit:          sdkmath.NewInt(350000000000000),
-				TimeLimited:    false,
-				TimeBasedLimit: sdk.ZeroInt(),
-				TimePeriod:     time.Hour,
-			},
-			Active:        true,
-			DeputyAddress: testDeputy,
-			FixedFee:      sdkmath.NewInt(1000),
-			MinSwapAmount: sdk.OneInt(),
-			MaxSwapAmount: sdkmath.NewInt(1000000000000),
-			MinBlockLock:  bep3types.DefaultMinBlockLock,
-			MaxBlockLock:  bep3types.DefaultMaxBlockLock,
-		},
-		bep3types.AssetParam{
-			Denom:  "inc",
-			CoinID: 9999,
-			SupplyLimit: bep3types.SupplyLimit{
-				Limit:          sdkmath.NewInt(100000000000000),
-				TimeLimited:    true,
-				TimeBasedLimit: sdkmath.NewInt(50000000000),
-				TimePeriod:     time.Hour,
-			},
-			Active:        false,
-			DeputyAddress: testDeputy,
-			FixedFee:      sdkmath.NewInt(1000),
-			MinSwapAmount: sdk.OneInt(),
-			MaxSwapAmount: sdkmath.NewInt(1000000000000),
-			MinBlockLock:  bep3types.DefaultMinBlockLock,
-			MaxBlockLock:  bep3types.DefaultMaxBlockLock,
-		},
-	}
-	testAPsUpdatedActive := make(bep3types.AssetParams, len(testAPs))
-	copy(testAPsUpdatedActive, testAPs)
-	testAPsUpdatedActive[1].Active = true
-
-	// bep3 Genesis
-	testBep3Params := bep3types.DefaultParams()
-	testBep3Params.AssetParams = testAPs
-
 	// pricefeed Markets
 	testMs := pricefeedtypes.Markets{
 		{
@@ -159,14 +110,12 @@ func (suite *PermissionTestSuite) TestSubParamChangePermission_Allows() {
 			genState: []app.GenesisState{
 				newPricefeedGenState([]string{"bnb", "btc"}, []sdk.Dec{d("15.01"), d("9500")}),
 				newCDPGenesisState(testCDPParams),
-				newBep3GenesisState(testBep3Params),
 			},
 			permission: types.SubParamChangePermission{
 				AllowedParams: types.AllowedParams{
 					{Subspace: cdptypes.ModuleName, Key: string(cdptypes.KeyDebtThreshold)},
 					{Subspace: cdptypes.ModuleName, Key: string(cdptypes.KeyCollateralParams)},
 					{Subspace: cdptypes.ModuleName, Key: string(cdptypes.KeyDebtParam)},
-					{Subspace: bep3types.ModuleName, Key: string(bep3types.KeyAssetParams)},
 					{Subspace: pricefeedtypes.ModuleName, Key: string(pricefeedtypes.KeyMarkets)},
 				},
 				AllowedCollateralParams: types.AllowedCollateralParams{
@@ -181,15 +130,6 @@ func (suite *PermissionTestSuite) TestSubParamChangePermission_Allows() {
 				},
 				AllowedDebtParam: types.AllowedDebtParam{
 					DebtFloor: true,
-				},
-				AllowedAssetParams: types.AllowedAssetParams{
-					{
-						Denom: "bnb",
-					},
-					{
-						Denom:  "inc",
-						Active: true,
-					},
 				},
 				AllowedMarkets: types.AllowedMarkets{
 					{
@@ -219,11 +159,6 @@ func (suite *PermissionTestSuite) TestSubParamChangePermission_Allows() {
 						Subspace: cdptypes.ModuleName,
 						Key:      string(cdptypes.KeyDebtParam),
 						Value:    string(suite.cdc.MustMarshalJSON(testDPUpdatedDebtFloor)),
-					},
-					{
-						Subspace: bep3types.ModuleName,
-						Key:      string(bep3types.KeyAssetParams),
-						Value:    string(suite.cdc.MustMarshalJSON(testAPsUpdatedActive)),
 					},
 					{
 						Subspace: pricefeedtypes.ModuleName,

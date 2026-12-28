@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/suite"
 
 	app "github.com/kava-labs/kava/app"
-	"github.com/kava-labs/kava/x/bep3/types"
+	types "github.com/kava-labs/kava/x/bep3/internal/v1"
 )
 
 type migrateTestSuite struct {

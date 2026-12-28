@@ -30,23 +30,6 @@
       }
     },
     {
-      "url": "./out/swagger/kava/bep3/v1beta1/query.swagger.json",
-      "tags": {
-        "rename": {
-          "Query": "BEP3"
-        }
-      },
-      "operationIds": {
-        "rename": [
-          {
-            "type": "regex",
-            "from": "(.*)",
-            "to": "BEP3$1"
-          }
-        ]
-      }
-    },
-    {
       "url": "./out/swagger/kava/cdp/v1beta1/query.swagger.json",
       "tags": {
         "rename": {

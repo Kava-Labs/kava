@@ -6,8 +6,11 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
+	paramtypes "github.com/cosmos/cosmos-sdk/x/params/types"
 	evmtypes "github.com/evmos/ethermint/x/evm/types"
 
+	bep3v2 "github.com/kava-labs/kava/x/bep3/migrations/v2"
+	bep3 "github.com/kava-labs/kava/x/bep3/types"
 	earn "github.com/kava-labs/kava/x/earn/types"
 	incentive "github.com/kava-labs/kava/x/incentive/types"
 	liquid "github.com/kava-labs/kava/x/liquid/types"
@@ -36,6 +39,10 @@ func (app *App) runV029Upgrade(
 }
 
 func (app *App) migrateV029(ctx sdk.Context, from module.VersionMap) (module.VersionMap, error) {
+	if err := bep3v2.CheckVersion(ctx, from[bep3.ModuleName], ctx.KVStore(app.keys[bep3.StoreKey]),
+		ctx.KVStore(app.keys[paramtypes.StoreKey]), app.accountKeeper); err != nil {
+		return nil, fmt.Errorf("verify BEP3 upgrade state: %w", err)
+	}
 	versions, err := app.mm.RunMigrations(ctx, app.configurator, from)
 	if err != nil {
 		return nil, fmt.Errorf("run v0.29 module migrations: %w", err)
@@ -51,6 +58,9 @@ func (app *App) migrateV029(ctx sdk.Context, from module.VersionMap) (module.Ver
 		sdk.MsgTypeURL(&router.MsgDelegateMintDeposit{}),
 		sdk.MsgTypeURL(&earn.MsgDeposit{}),
 		sdk.MsgTypeURL(&savings.MsgDeposit{}),
+		sdk.MsgTypeURL(&bep3.MsgCreateAtomicSwap{}),
+		sdk.MsgTypeURL(&bep3.MsgClaimAtomicSwap{}),
+		sdk.MsgTypeURL(&bep3.MsgRefundAtomicSwap{}),
 	)
 	params.EIP712AllowedMsgs = slices.DeleteFunc(params.EIP712AllowedMsgs, func(msg evmtypes.EIP712AllowedMsg) bool {
 		return slices.Contains(retired, msg.MsgTypeUrl)

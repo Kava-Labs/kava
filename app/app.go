@@ -111,7 +111,6 @@ import (
 	auctionkeeper "github.com/kava-labs/kava/x/auction/keeper"
 	auctiontypes "github.com/kava-labs/kava/x/auction/types"
 	"github.com/kava-labs/kava/x/bep3"
-	bep3keeper "github.com/kava-labs/kava/x/bep3/keeper"
 	bep3types "github.com/kava-labs/kava/x/bep3/types"
 	"github.com/kava-labs/kava/x/cdp"
 	cdpkeeper "github.com/kava-labs/kava/x/cdp/keeper"
@@ -245,7 +244,7 @@ var (
 		kavadisttypes.KavaDistMacc:      nil,
 		auctiontypes.ModuleName:         nil,
 		issuancetypes.ModuleAccountName: {authtypes.Minter, authtypes.Burner},
-		bep3types.ModuleName:            {authtypes.Burner, authtypes.Minter},
+		bep3types.ModuleName:            nil,
 		swaptypes.ModuleName:            nil,
 		cdptypes.ModuleName:             {authtypes.Minter, authtypes.Burner},
 		cdptypes.LiquidatorMacc:         {authtypes.Minter, authtypes.Burner},
@@ -318,7 +317,6 @@ type App struct {
 	transferKeeper        ibctransferkeeper.Keeper
 	auctionKeeper         auctionkeeper.Keeper
 	issuanceKeeper        issuancekeeper.Keeper
-	bep3Keeper            bep3keeper.Keeper
 	pricefeedKeeper       pricefeedkeeper.Keeper
 	swapKeeper            swapkeeper.Keeper
 	cdpKeeper             cdpkeeper.Keeper
@@ -420,7 +418,6 @@ func NewApp(
 	crisisSubspace := app.paramsKeeper.Subspace(crisistypes.ModuleName)
 	auctionSubspace := app.paramsKeeper.Subspace(auctiontypes.ModuleName)
 	issuanceSubspace := app.paramsKeeper.Subspace(issuancetypes.ModuleName)
-	bep3Subspace := app.paramsKeeper.Subspace(bep3types.ModuleName)
 	pricefeedSubspace := app.paramsKeeper.Subspace(pricefeedtypes.ModuleName)
 	swapSubspace := app.paramsKeeper.Subspace(swaptypes.ModuleName)
 	cdpSubspace := app.paramsKeeper.Subspace(cdptypes.ModuleName)
@@ -611,14 +608,6 @@ func NewApp(
 		app.accountKeeper,
 		app.bankKeeper,
 	)
-	app.bep3Keeper = bep3keeper.NewKeeper(
-		appCodec,
-		keys[bep3types.StoreKey],
-		app.bankKeeper,
-		app.accountKeeper,
-		bep3Subspace,
-		app.ModuleAccountAddrs(),
-	)
 	app.pricefeedKeeper = pricefeedkeeper.NewKeeper(
 		appCodec,
 		keys[pricefeedtypes.StoreKey],
@@ -793,7 +782,7 @@ func NewApp(
 		),
 		auction.NewAppModule(app.auctionKeeper, app.accountKeeper, app.bankKeeper),
 		issuance.NewAppModule(app.issuanceKeeper, app.accountKeeper, app.bankKeeper),
-		bep3.NewAppModule(app.bep3Keeper, app.accountKeeper, app.bankKeeper),
+		bep3.NewAppModule(keys[bep3types.StoreKey], keys[paramstypes.StoreKey], app.legacyAmino, app.accountKeeper),
 		pricefeed.NewAppModule(app.pricefeedKeeper, app.accountKeeper),
 		validatorvesting.NewAppModule(app.bankKeeper),
 		swap.NewAppModule(app.swapKeeper, app.accountKeeper),
@@ -991,7 +980,6 @@ func NewApp(
 	if options.MempoolEnableAuth {
 		fetchers = append(fetchers,
 			func(sdk.Context) []sdk.AccAddress { return options.MempoolAuthAddresses },
-			app.bep3Keeper.GetAuthorizedAddresses,
 			app.pricefeedKeeper.GetAuthorizedAddresses,
 		)
 	}
@@ -1056,6 +1044,9 @@ func (app *App) InitChainer(ctx sdk.Context, req abci.RequestInitChain) abci.Res
 
 	// The SDK skips absent modules. Check restored module account permissions
 	// even when a partial genesis includes only x/auth for these accounts.
+	if genesisState[bep3types.ModuleName] == nil {
+		genesisState[bep3types.ModuleName] = bep3.AppModuleBasic{}.DefaultGenesis(app.appCodec)
+	}
 	if genesisState[kavadisttypes.ModuleName] == nil {
 		genesisState[kavadisttypes.ModuleName] = kavadist.AppModuleBasic{}.DefaultGenesis(app.appCodec)
 	}

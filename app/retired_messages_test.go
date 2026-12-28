@@ -151,6 +151,13 @@ func TestRetiredTransactions(t *testing.T) {
 	checkRetired("earn", "MsgDeposit", deposit+"1802")
 	checkRetired("savings", "MsgDeposit", deposit)
 
+	// Include every v1 swap field, including the repeated coin and lock height.
+	id := "1240" + strings.Repeat("61", 64)
+	checkRetired("bep3", "MsgCreateAtomicSwap", "12"+sender[2:]+
+		"1a0472656376220473656e642a"+id[2:]+"3080c49fd5063a080a03626e6212013140dc01")
+	checkRetired("bep3", "MsgClaimAtomicSwap", id+"1a"+id[2:])
+	checkRetired("bep3", "MsgRefundAtomicSwap", id)
+
 	// Every Kava message with no handler needs a case above. This also catches
 	// a service allowlist that accidentally drops a live route.
 	var unhandled []string

@@ -35,6 +35,9 @@ func retiredSigningURLs() []string {
 		"/kava.router.v1beta1.MsgDelegateMintDeposit",
 		"/kava.earn.v1beta1.MsgDeposit",
 		"/kava.savings.v1beta1.MsgDeposit",
+		"/kava.bep3.v1beta1.MsgCreateAtomicSwap",
+		"/kava.bep3.v1beta1.MsgClaimAtomicSwap",
+		"/kava.bep3.v1beta1.MsgRefundAtomicSwap",
 	)
 }
 

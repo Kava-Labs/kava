@@ -42,12 +42,14 @@ Ref: https://keepachangelog.com/en/1.0.0/
 
 ### State Machine Breaking Changes
 
+- (bep3) Retire atomic swaps after verifying there are no outstanding claims, refunds or transfers in progress. Remove swap state, mint and burn permissions, Committee parameter rules and automatic deputy mempool access. Preserve all balances, Issuance and EVM conversions.
 - (kavadist) Retire inflation and infrastructure payouts, revoke mint permission and remove the obsolete schedules and committee grants. Community pool multi-spend proposals remain available.
 - (community) Remove the one-time inflation switch and fund consolidation. Preserve the current staking reward rate, payout timing and fractional remainder.
 - (incentive) Stop reward accrual and close all claims without payouts. Remove Incentive committee grants and EIP-712 signing entries. Transactions that previously ran Incentive hooks may use less gas. Existing vesting and ordinary staking rewards continue.
 
 ### Client Breaking
 
+- (bep3) Remove swap execution, queries, CLI commands and the `swaps_expired` block event. Use `{}` for BEP3 in new genesis files. Historical swap transactions and responses remain decodable.
 - (liquid) Both burn commands require whole bKAVA base units. `kava tx liquid burn` now rejects fractional base units instead of truncating them.
 - (incentive) Remove claim transactions, queries and CLI commands. Use `{}` for Incentive in new genesis files. Historical transaction messages remain decodable.
 - (community, kavadist) Remove the two inflation switch fields from Community parameters and drop KavaDist schedules and timestamps from genesis. Use only `staking_rewards_per_second` in Community parameters and `{}` for KavaDist. Keep v0.28 genesis files with v0.28 binaries. The in-place upgrade migrates existing state.

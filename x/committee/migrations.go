@@ -5,6 +5,7 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
+	bep3 "github.com/kava-labs/kava/x/bep3/types"
 	"github.com/kava-labs/kava/x/committee/types"
 	incentive "github.com/kava-labs/kava/x/incentive/types"
 	kavadist "github.com/kava-labs/kava/x/kavadist/types"
@@ -21,6 +22,10 @@ func (am AppModule) migrate2to3(ctx sdk.Context) error {
 
 func (am AppModule) migrate3to4(ctx sdk.Context) error {
 	return am.removeParamPermissions(ctx, savings.ModuleName)
+}
+
+func (am AppModule) migrate4to5(ctx sdk.Context) error {
+	return am.removeParamPermissions(ctx, bep3.ModuleName)
 }
 
 // Change only the committees that could edit the retired parameter subspace.
