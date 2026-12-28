@@ -2,14 +2,15 @@ package keeper
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	errorsmod "cosmossdk.io/errors"
-	sdkmath "cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	earntypes "github.com/kava-labs/kava/x/earn/types"
+	liquidtypes "github.com/kava-labs/kava/x/liquid/types"
 	"github.com/kava-labs/kava/x/router/types"
 )
 
@@ -63,21 +64,14 @@ func (m msgServer) withdrawBurn(ctx sdk.Context, from, validator string, amount 
 	if err != nil {
 		return errorsmod.Wrap(err, "withdraw bKAVA from Earn")
 	}
-	shares, err := m.keeper.liquidKeeper.BurnDerivative(ctx, depositor, val, withdrawnAmount)
-	if err != nil {
-		return errorsmod.Wrap(err, "burn bKAVA")
-	}
 	if undelegate {
-		before := m.unbondingBalance(ctx, depositor, val)
-		completionTime, err := m.keeper.stakingKeeper.Undelegate(ctx, depositor, val, shares)
-		if err != nil {
-			return errorsmod.Wrap(err, "undelegate restored shares")
-		}
-		// Staking can round positive shares to zero and can merge entries
-		// created in the same block. Measure the actual increase.
-		increase := m.unbondingBalance(ctx, depositor, val).Sub(before)
-		if !increase.IsPositive() {
+		increase, completionTime, err := m.keeper.liquidKeeper.BurnUndelegate(ctx, depositor, val, withdrawnAmount)
+		// Retain the Router error code and the original ukava request in the event.
+		if errors.Is(err, liquidtypes.ErrZeroUnbondingAmount) {
 			return types.ErrZeroUnbondingAmount
+		}
+		if err != nil {
+			return err //nolint:wrapcheck // Liquid already adds the original Router error context.
 		}
 		ctx.EventManager().EmitEvent(sdk.NewEvent(
 			stakingtypes.EventTypeUnbond,
@@ -86,6 +80,8 @@ func (m msgServer) withdrawBurn(ctx sdk.Context, from, validator string, amount 
 			sdk.NewAttribute(stakingtypes.AttributeKeyCompletionTime, completionTime.Format(time.RFC3339)),
 			sdk.NewAttribute(types.AttributeKeyUnbondingAmount, sdk.NewCoin(amount.Denom, increase).String()),
 		))
+	} else if _, err := m.keeper.liquidKeeper.BurnDerivative(ctx, depositor, val, withdrawnAmount); err != nil {
+		return errorsmod.Wrap(err, "burn bKAVA")
 	}
 	ctx.EventManager().EmitEvent(sdk.NewEvent(
 		sdk.EventTypeMessage,
@@ -94,13 +90,4 @@ func (m msgServer) withdrawBurn(ctx sdk.Context, from, validator string, amount 
 	))
 	commit()
 	return nil
-}
-
-func (m msgServer) unbondingBalance(ctx sdk.Context, depositor sdk.AccAddress, val sdk.ValAddress) sdkmath.Int {
-	ubd, _ := m.keeper.stakingKeeper.GetUnbondingDelegation(ctx, depositor, val)
-	total := sdkmath.ZeroInt()
-	for _, entry := range ubd.Entries {
-		total = total.Add(entry.Balance)
-	}
-	return total
 }

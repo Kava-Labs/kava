@@ -94,6 +94,9 @@ func TestInternalTestnetStaking(t *testing.T) {
 		require.NotNil(t, signing.EIP712AllowedMsgFromMsgType(url), url)
 	}
 	require.Contains(t, string(state["authz"]), "/kava.liquid.v1beta1.MsgBurnDerivative")
+	unbond := burnUndelegateSigning()
+	require.Equal(t, &unbond, signing.EIP712AllowedMsgFromMsgType("/kava.liquid.v1beta1.MsgBurnUndelegate"))
+	require.NotContains(t, string(state["authz"]), unbond.MsgTypeUrl)
 
 	reserve := func(module string) int64 {
 		address := app.accountKeeper.GetModuleAddress(module)

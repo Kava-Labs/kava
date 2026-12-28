@@ -104,7 +104,7 @@ func (AppModule) ConsensusVersion() uint64 { return ConsensusVersion }
 
 // RegisterServices registers module services.
 func (am AppModule) RegisterServices(cfg module.Configurator) {
-	exits := msgservice.Only(types.Msg_serviceDesc, "BurnDerivative")
+	exits := msgservice.Only(types.Msg_serviceDesc, "BurnDerivative", "BurnUndelegate")
 	cfg.MsgServer().RegisterService(exits, keeper.NewMsgServerImpl(am.keeper))
 	types.RegisterQueryServer(cfg.QueryServer(), keeper.NewQueryServerImpl(am.keeper))
 	if err := cfg.RegisterMigration(types.ModuleName, 1, am.keeper.Migrate1to2); err != nil {

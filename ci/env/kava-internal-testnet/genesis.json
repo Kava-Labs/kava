@@ -1852,6 +1852,25 @@
               }
             ],
             "nested_types": []
+          },
+          {
+            "msg_type_url": "/kava.liquid.v1beta1.MsgBurnUndelegate",
+            "msg_value_type_name": "MsgValueBurnUndelegate",
+            "value_types": [
+              {
+                "name": "sender",
+                "type": "string"
+              },
+              {
+                "name": "validator",
+                "type": "string"
+              },
+              {
+                "name": "amount",
+                "type": "Coin"
+              }
+            ],
+            "nested_types": []
           }
         ],
         "allow_unprotected_txs": false

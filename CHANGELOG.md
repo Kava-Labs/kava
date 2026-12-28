@@ -36,6 +36,10 @@ Ref: https://keepachangelog.com/en/1.0.0/
 
 ## [Unreleased]
 
+### Features
+
+- (liquid) Start unbonding a partial or full wallet bKAVA balance with `MsgBurnUndelegate` or `kava tx liquid burn-undelegate`. The transaction unbonds the exact shares restored by the burn and requires a positive increase in the unbonding balance. The ordinary staking waiting period applies.
+
 ### State Machine Breaking Changes
 
 - (kavadist) Retire inflation and infrastructure payouts, revoke mint permission and remove the obsolete schedules and committee grants. Community pool multi-spend proposals remain available.
@@ -44,6 +48,7 @@ Ref: https://keepachangelog.com/en/1.0.0/
 
 ### Client Breaking
 
+- (liquid) Both burn commands require whole bKAVA base units. `kava tx liquid burn` now rejects fractional base units instead of truncating them.
 - (incentive) Remove claim transactions, queries and CLI commands. Use `{}` for Incentive in new genesis files. Historical transaction messages remain decodable.
 - (community, kavadist) Remove the two inflation switch fields from Community parameters and drop KavaDist schedules and timestamps from genesis. Use only `staking_rewards_per_second` in Community parameters and `{}` for KavaDist. Keep v0.28 genesis files with v0.28 binaries. The in-place upgrade migrates existing state.
 - (kavadist) Remove the balance and parameters queries from gRPC, REST, the CLI and the Go query client. Use Bank's `AllBalances` with the `kavadist` module account address from Auth. The retired schedules have no replacement.

@@ -73,6 +73,10 @@ func expectRewardBlock(t *testing.T, app *App, before sdk.Context) func(sdk.Cont
 			wantEVM.EIP712AllowedMsgs = append(wantEVM.EIP712AllowedMsgs, msg)
 		}
 	}
+	if wantEVM.EIP712AllowedMsgFromMsgType("/kava.liquid.v1beta1.MsgBurnDerivative") != nil &&
+		wantEVM.EIP712AllowedMsgFromMsgType("/kava.liquid.v1beta1.MsgBurnUndelegate") == nil {
+		wantEVM.EIP712AllowedMsgs = append(wantEVM.EIP712AllowedMsgs, burnUndelegateSigning())
+	}
 
 	// The upgrade must preserve the Liquid account and its number, including
 	// the case where a chain has never created one.
@@ -293,7 +297,8 @@ func TestV029RewardRetirement(t *testing.T) {
 	require.Equal(t, 1, *calls)
 	check(ctx, events)
 	require.Equal(t, app.mm.GetVersionMap(), app.upgradeKeeper.GetModuleVersionMap(ctx))
-	require.Equal(t, []evm.EIP712AllowedMsg{first, last}, app.evmKeeper.GetParams(ctx).EIP712AllowedMsgs)
+	wantSigning := []evm.EIP712AllowedMsg{first, last, burnUndelegateSigning()}
+	require.Equal(t, wantSigning, app.evmKeeper.GetParams(ctx).EIP712AllowedMsgs)
 	require.Equal(t, vested, app.bankKeeper.GetAllBalances(ctx, owner))
 	require.Equal(t, vested, app.bankKeeper.LockedCoins(ctx, owner))
 	require.Empty(t, app.bankKeeper.LockedCoins(ctx.WithBlockTime(start.Add(time.Minute)), owner))

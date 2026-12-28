@@ -16,6 +16,7 @@ import (
 	"github.com/kava-labs/kava/app"
 	earntestutil "github.com/kava-labs/kava/x/earn/testutil"
 	earntypes "github.com/kava-labs/kava/x/earn/types"
+	liquidkeeper "github.com/kava-labs/kava/x/liquid/keeper"
 	liquidtestutil "github.com/kava-labs/kava/x/liquid/testutil"
 	liquidtypes "github.com/kava-labs/kava/x/liquid/types"
 	"github.com/kava-labs/kava/x/router/keeper"
@@ -253,7 +254,7 @@ func (suite *msgServerTestSuite) seedVault(user sdk.AccAddress, validator sdk.Va
 }
 
 // Simulate staking returning success without adding to the unbonding balance.
-type zeroUnbonding struct{ types.StakingKeeper }
+type zeroUnbonding struct{ liquidtypes.StakingKeeper }
 
 func (zeroUnbonding) Undelegate(ctx sdk.Context, _ sdk.AccAddress, _ sdk.ValAddress, _ sdk.Dec) (time.Time, error) {
 	return ctx.BlockTime(), nil
@@ -278,7 +279,10 @@ func (suite *msgServerTestSuite) TestWithdrawBurnUndelegate_MergedEntry() {
 	suite.Ctx = suite.Ctx.WithEventManager(sdk.NewEventManager())
 
 	// A nonempty unbonding delegation cannot by itself prove a new payment.
-	stalled := keeper.NewKeeper(&suite.EarnKeeper, suite.App.GetLiquidKeeper(), zeroUnbonding{suite.StakingKeeper})
+	liquid := liquidkeeper.NewDefaultKeeper(
+		suite.App.AppCodec(), suite.App.GetAccountKeeper(), suite.BankKeeper, zeroUnbonding{suite.StakingKeeper},
+	)
+	stalled := keeper.NewKeeper(&suite.EarnKeeper, liquid)
 	suite.Require().ErrorIs(exit(keeper.NewMsgServerImpl(stalled), 2), types.ErrZeroUnbondingAmount)
 	suite.Empty(suite.Ctx.EventManager().Events())
 	after, found := suite.StakingKeeper.GetUnbondingDelegation(suite.Ctx, user, validator)

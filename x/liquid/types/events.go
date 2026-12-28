@@ -9,4 +9,5 @@ const (
 	AttributeKeySharesTransferred = "shares_transferred"
 	AttributeKeySharesReceived    = "shares_received"
 	AttributeKeyDelegatedAmount   = "delegated_amount"
+	AttributeKeyUnbondingAmount   = "unbonding_amount"
 )

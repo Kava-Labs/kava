@@ -25,19 +25,21 @@ func GetTxCmd() *cobra.Command {
 		RunE:                       client.ValidateCmd,
 	}
 
-	burn := getCmdBurnDerivative()
-	flags.AddTxFlagsToCmd(burn)
-	liquidTxCmd.AddCommand(burn)
+	liquidTxCmd.AddCommand(newBurnCmd(false), newBurnCmd(true))
 	return liquidTxCmd
 }
 
-func getCmdBurnDerivative() *cobra.Command {
-	return &cobra.Command{
-		Use:   "burn [amount]",
-		Short: "burns staking derivative to redeem a delegation",
-		Long:  "Burn removes some staking derivative from a user's account and converts it back to a staking delegation.",
+func newBurnCmd(undelegate bool) *cobra.Command {
+	action, description := "burn", "Burn wallet derivatives to restore a staking delegation"
+	if undelegate {
+		action, description = "burn-undelegate", "Burn wallet derivatives and start unbonding the restored shares"
+	}
+	cmd := &cobra.Command{
+		Use:   action + " [amount]",
+		Short: description,
 		Example: fmt.Sprintf(
-			`%s tx %s burn 10000000bkava-kavavaloper16lnfpgn6llvn4fstg5nfrljj6aaxyee9z59jqd --from <key>`, version.AppName, types.ModuleName,
+			`%s tx %s %s 10000000bkava-kavavaloper16lnfpgn6llvn4fstg5nfrljj6aaxyee9z59jqd --from <key>`,
+			version.AppName, types.ModuleName, action,
 		),
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -46,9 +48,13 @@ func getCmdBurnDerivative() *cobra.Command {
 				return err
 			}
 
-			amount, err := sdk.ParseCoinNormalized(args[0])
+			coin, err := sdk.ParseDecCoin(args[0])
 			if err != nil {
 				return err
+			}
+			amount, remainder := coin.TruncateDecimal()
+			if !remainder.IsZero() {
+				return fmt.Errorf("amount must be a whole number of derivative base units")
 			}
 
 			valAddr, err := types.ParseLiquidStakingTokenDenom(amount.Denom)
@@ -56,11 +62,20 @@ func getCmdBurnDerivative() *cobra.Command {
 				return errorsmod.Wrap(types.ErrInvalidDenom, err.Error())
 			}
 
-			msg := types.NewMsgBurnDerivative(clientCtx.GetFromAddress(), valAddr, amount)
+			var msg sdk.Msg
+			if undelegate {
+				burn := types.NewMsgBurnUndelegate(clientCtx.GetFromAddress(), valAddr, amount)
+				msg = &burn
+			} else {
+				burn := types.NewMsgBurnDerivative(clientCtx.GetFromAddress(), valAddr, amount)
+				msg = &burn
+			}
 			if err := msg.ValidateBasic(); err != nil {
 				return err
 			}
-			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), &msg)
+			return tx.GenerateOrBroadcastTxCLI(clientCtx, cmd.Flags(), msg)
 		},
 	}
+	flags.AddTxFlagsToCmd(cmd)
+	return cmd
 }

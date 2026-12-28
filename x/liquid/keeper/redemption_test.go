@@ -1,6 +1,7 @@
 package keeper_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kava-labs/kava/app"
+	"github.com/kava-labs/kava/x/liquid/keeper"
 	"github.com/kava-labs/kava/x/liquid/types"
 )
 
@@ -155,6 +157,23 @@ func (suite *KeeperTestSuite) TestBurnDerivative_LastUnbondedDelegation() {
 	suite.Require().Equal(stakingtypes.Unbonded, before.Status)
 	suite.Require().Equal(shares, before.DelegatorShares)
 
+	// The wallet route must reach the same final state and wait for the
+	// normal maturity even when unbonding removes the last validator shares.
+	wallet, _ := ctx.CacheContext()
+	credit, done, err := suite.Keeper.BurnUndelegate(wallet, holder, val, coin)
+	suite.Require().NoError(err)
+	suite.Equal(coin.Amount, credit)
+	suite.Equal(wallet.BlockTime().Add(suite.StakingKeeper.UnbondingTime(wallet)), done)
+	_, found = suite.StakingKeeper.GetValidator(wallet, val)
+	suite.False(found)
+	suite.True(suite.BankKeeper.GetSupply(wallet, coin.Denom).IsZero())
+	suite.checkInvariants(suite.T(), wallet)
+	staking.EndBlocker(wallet.WithBlockTime(done.Add(-1)), suite.StakingKeeper)
+	suite.Empty(suite.BankKeeper.GetAllBalances(wallet, holder))
+	staking.EndBlocker(wallet.WithBlockTime(done), suite.StakingKeeper)
+	suite.Equal(suite.NewBondCoins(credit), suite.BankKeeper.GetAllBalances(wallet, holder))
+	suite.checkInvariants(suite.T(), wallet.WithBlockTime(done))
+
 	received, err := suite.Keeper.BurnDerivative(ctx, holder, val, coin)
 	suite.Require().NoError(err)
 	suite.Equal(shares, received)
@@ -178,6 +197,64 @@ func (suite *KeeperTestSuite) TestBurnDerivative_LastUnbondedDelegation() {
 	staking.EndBlocker(ctx.WithBlockTime(maturity), suite.StakingKeeper)
 	suite.AccountBalanceEqual(holder, suite.NewBondCoins(coin.Amount))
 	suite.checkInvariants(suite.T(), ctx.WithBlockTime(maturity))
+}
+
+func (suite *KeeperTestSuite) TestBurnUndelegate_PartialAfterSlash() {
+	_, addrs := app.GeneratePrivKeyAddressPairs(2)
+	operator, holder := addrs[0], addrs[1]
+	val := sdk.ValAddress(operator)
+	backer := authtypes.NewModuleAddress(types.ModuleAccountName)
+	denom := suite.Keeper.GetLiquidStakingTokenDenom(val)
+	suite.CreateAccountWithAddress(operator, suite.NewBondCoins(i(14_999_995)))
+	suite.CreateNewUnbondedValidator(val, i(14_999_995))
+	suite.AddCoinsToModule(types.ModuleAccountName, suite.NewBondCoins(i(5)))
+	suite.CreateDelegation(val, backer, i(5))
+	ctx := suite.Ctx
+	staking.EndBlocker(ctx, suite.StakingKeeper)
+	suite.SlashValidator(val, d("0.2"))
+	suite.CreateAccountWithAddress(holder, suite.NewBondCoins(i(2)).Add(c(denom, 5)))
+	prior := suite.CreateDelegation(val, holder, i(2))
+	suite.Require().Equal(d("2.5"), prior)
+	server := keeper.NewMsgServerImpl(suite.Keeper)
+	// A single full unbonding at this rate credits four whole tokens.
+	whole, _ := ctx.CacheContext()
+	credit, _, err := suite.Keeper.BurnUndelegate(whole, holder, val, c(denom, 5))
+	suite.Require().NoError(err)
+	suite.Equal(i(4), credit)
+	ctx = ctx.WithEventManager(sdk.NewEventManager())
+	exit := func(n int64) (*types.MsgBurnUndelegateResponse, error) {
+		msg := types.NewMsgBurnUndelegate(holder, val, c(denom, n))
+		msg.Validator = strings.ToUpper(msg.Validator)
+		return server.BurnUndelegate(sdk.WrapSDKContext(ctx), &msg)
+	}
+
+	_, err = exit(1)
+	suite.Require().ErrorIs(err, types.ErrUntransferableShares)
+	suite.Empty(ctx.EventManager().Events())
+	suite.AccountBalanceEqual(holder, sdk.NewCoins(c(denom, 5)))
+	// The SDK rounds each unbonding independently. Both exits in this block
+	// merge into one entry. The response and event report only the increase.
+	for _, n := range []int64{2, 3} {
+		res, err := exit(n)
+		suite.Require().NoError(err)
+		paid := suite.NewBondCoin(i(n - 1))
+		suite.Equal(paid, res.UnbondingAmount)
+		suite.Equal(ctx.BlockTime().Add(suite.StakingKeeper.UnbondingTime(ctx)), res.CompletionTime)
+		suite.EventsContains(ctx.EventManager().Events(), sdk.NewEvent(stakingtypes.EventTypeUnbond,
+			sdk.NewAttribute(stakingtypes.AttributeKeyValidator, val.String()),
+			sdk.NewAttribute(sdk.AttributeKeyAmount, paid.String()),
+			sdk.NewAttribute(stakingtypes.AttributeKeyCompletionTime, res.CompletionTime.Format(time.RFC3339)),
+			sdk.NewAttribute(types.AttributeKeyUnbondingAmount, paid.String()),
+		))
+		suite.DelegationSharesEqual(val, holder, prior)
+		suite.checkInvariants(suite.T(), ctx)
+	}
+	ubd, found := suite.StakingKeeper.GetUnbondingDelegation(ctx, holder, val)
+	suite.Require().True(found)
+	suite.Require().Len(ubd.Entries, 1)
+	suite.Equal(i(3), ubd.Entries[0].Balance)
+	suite.True(suite.BankKeeper.GetSupply(ctx, denom).IsZero())
+	suite.DelegationSharesEqual(val, backer, sdk.ZeroDec())
 }
 
 // The backing delegation must stay linked to its source until any

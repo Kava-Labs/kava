@@ -6,21 +6,18 @@ import (
 
 // Keeper is the keeper for the module
 type Keeper struct {
-	earnKeeper    types.EarnKeeper
-	liquidKeeper  types.LiquidKeeper
-	stakingKeeper types.StakingKeeper
+	earnKeeper   types.EarnKeeper
+	liquidKeeper types.LiquidKeeper
 }
 
 // NewKeeper creates a new keeper
 func NewKeeper(
 	earnKeeper types.EarnKeeper,
 	liquidKeeper types.LiquidKeeper,
-	stakingKeeper types.StakingKeeper,
 ) Keeper {
 
 	return Keeper{
-		earnKeeper:    earnKeeper,
-		liquidKeeper:  liquidKeeper,
-		stakingKeeper: stakingKeeper,
+		earnKeeper:   earnKeeper,
+		liquidKeeper: liquidKeeper,
 	}
 }

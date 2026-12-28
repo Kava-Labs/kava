@@ -1,6 +1,7 @@
 package types_test
 
 import (
+	"strings"
 	"testing"
 
 	sdkmath "cosmossdk.io/math"
@@ -48,6 +49,40 @@ func TestMsgBurnDerivative_Signing(t *testing.T) {
 
 	assert.Equal(t, []sdk.AccAddress{address}, msg.GetSigners())
 	assert.Equal(t, signBytes, msg.GetSignBytes())
+}
+
+func TestMsgBurnUndelegate(t *testing.T) {
+	owner := mustAccAddressFromBech32("kava1gepm4nwzz40gtpur93alv9f9wm5ht4l0hzzw9d")
+	val := mustValAddressFromBech32("kavavaloper1ypjp0m04pyp73hwgtc0dgkx0e9rrydeckewa42")
+	coin := sdk.NewInt64Coin("bkava-"+val.String(), 3)
+	msg := types.NewMsgBurnUndelegate(owner, val, coin)
+	require.NoError(t, msg.ValidateBasic())
+	require.Equal(t, []sdk.AccAddress{owner}, msg.GetSigners())
+	require.Equal(t, "/kava.liquid.v1beta1.MsgBurnUndelegate", sdk.MsgTypeURL(&msg))
+	require.JSONEq(t, `{"type":"liquid/MsgBurnUndelegate","value":{
+		"sender":"`+owner.String()+`","validator":"`+val.String()+`",
+		"amount":{"denom":"`+coin.Denom+`","amount":"3"}}}`, string(msg.GetSignBytes()))
+
+	msg.Validator = strings.ToUpper(val.String())
+	require.NoError(t, msg.ValidateBasic())
+	for _, tc := range []struct {
+		name string
+		edit func(*types.MsgBurnUndelegate)
+	}{
+		{"sender", func(m *types.MsgBurnUndelegate) { m.Sender = val.String() }},
+		{"validator", func(m *types.MsgBurnUndelegate) { m.Validator = owner.String() }},
+		{"missing", func(m *types.MsgBurnUndelegate) { m.Amount = sdk.Coin{} }},
+		{"zero", func(m *types.MsgBurnUndelegate) { m.Amount.Amount = sdkmath.ZeroInt() }},
+		{"negative", func(m *types.MsgBurnUndelegate) { m.Amount.Amount = sdkmath.NewInt(-1) }},
+		{"staking denom", func(m *types.MsgBurnUndelegate) { m.Amount.Denom = "ukava" }},
+		{"other validator", func(m *types.MsgBurnUndelegate) { m.Amount.Denom = "bkava-" + sdk.ValAddress(owner).String() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			invalid := msg
+			tc.edit(&invalid)
+			require.Error(t, invalid.ValidateBasic())
+		})
+	}
 }
 
 func TestMsgBurnDerivative_Validate(t *testing.T) {

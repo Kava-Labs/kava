@@ -55,10 +55,31 @@ func (app *App) migrateV029(ctx sdk.Context, from module.VersionMap) (module.Ver
 	params.EIP712AllowedMsgs = slices.DeleteFunc(params.EIP712AllowedMsgs, func(msg evmtypes.EIP712AllowedMsg) bool {
 		return slices.Contains(retired, msg.MsgTypeUrl)
 	})
-	if len(params.EIP712AllowedMsgs) != before {
+	// Enable the new wallet exit on networks that already accept typed
+	// signatures for Liquid burns. A disabled allowlist stays disabled.
+	changed := len(params.EIP712AllowedMsgs) != before
+	unbond := burnUndelegateSigning()
+	if params.EIP712AllowedMsgFromMsgType(sdk.MsgTypeURL(&liquid.MsgBurnDerivative{})) != nil &&
+		params.EIP712AllowedMsgFromMsgType(unbond.MsgTypeUrl) == nil {
+		params.EIP712AllowedMsgs = append(params.EIP712AllowedMsgs, unbond)
+		changed = true
+	}
+	if changed {
 		if err := app.evmKeeper.SetParams(ctx, params); err != nil {
-			return nil, fmt.Errorf("remove retired messages from EIP-712 parameters: %w", err)
+			return nil, fmt.Errorf("update EIP-712 signing parameters: %w", err)
 		}
 	}
 	return versions, nil
+}
+
+func burnUndelegateSigning() evmtypes.EIP712AllowedMsg {
+	return evmtypes.EIP712AllowedMsg{
+		MsgTypeUrl:       sdk.MsgTypeURL(&liquid.MsgBurnUndelegate{}),
+		MsgValueTypeName: "MsgValueBurnUndelegate",
+		ValueTypes: []evmtypes.EIP712MsgAttrType{
+			{Name: "sender", Type: "string"},
+			{Name: "validator", Type: "string"},
+			{Name: "amount", Type: "Coin"},
+		},
+	}
 }

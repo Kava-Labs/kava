@@ -163,13 +163,18 @@ func TestBKAVABurnCoverage(t *testing.T) {
 		require.Equal(t, sdk.ZeroInt(), before.byDenom[f.denom].uncovered())
 
 		burn := liquid.NewMsgBurnDerivative(f.alice.addr, val.GetOperator(), wallet)
-		res := f.alice.tryDeliver(t, app, ctx, &burn)
-		require.Equal(t, staking.ErrNotEnoughDelegationShares.Codespace(), res.Codespace, res.Log)
-		require.Equal(t, staking.ErrNotEnoughDelegationShares.ABCICode(), res.Code, res.Log)
-		require.Equal(t, wallet, app.bankKeeper.GetBalance(ctx, f.alice.addr, denom))
-		after, err := readBKAVACustody(app, ctx)
-		require.NoError(t, err)
-		require.Equal(t, before, after)
+		unbond := liquid.NewMsgBurnUndelegate(f.alice.addr, val.GetOperator(), wallet)
+		for _, msg := range []sdk.Msg{&burn, &unbond} {
+			res := f.alice.tryDeliver(t, app, ctx, msg)
+			require.Equal(t, staking.ErrNotEnoughDelegationShares.Codespace(), res.Codespace, res.Log)
+			require.Equal(t, staking.ErrNotEnoughDelegationShares.ABCICode(), res.Code, res.Log)
+			require.Equal(t, wallet, app.bankKeeper.GetBalance(ctx, f.alice.addr, denom))
+			after, err := readBKAVACustody(app, ctx)
+			require.NoError(t, err)
+			require.Equal(t, before, after)
+			_, found := app.stakingKeeper.GetUnbondingDelegation(ctx, f.alice.addr, val.GetOperator())
+			require.False(t, found)
+		}
 
 		burn.Amount = sdk.NewInt64Coin(denom, 3)
 		f.alice.deliver(t, app, ctx, &burn)
