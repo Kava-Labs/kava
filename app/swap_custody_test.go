@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
+	"math/big"
 	"slices"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	swapkeeper "github.com/kava-labs/kava/x/swap/keeper"
+	"github.com/kava-labs/kava/x/swap/settlement"
 	swap "github.com/kava-labs/kava/x/swap/types"
 )
 
@@ -26,13 +28,14 @@ type swapInventory struct {
 
 type swapPoolCustody struct {
 	swap.PoolRecord
-	positions map[string]swapPosition
-	owned     sdkmath.Int
-	floored   sdk.Coins
+	positions   map[string]swapPosition
+	owned       sdkmath.Int
+	floored     sdk.Coins
+	allocations []settlement.Allocation
 }
 
 type swapPosition struct {
-	shares sdkmath.Int
+	record swap.ShareRecord
 	value  sdk.Coins
 }
 
@@ -155,7 +158,7 @@ func (inv swapInventory) readPositions(app *App, ctx sdk.Context, store sdk.KVSt
 			return fmt.Errorf("pool %s: %w", p.PoolID, err)
 		}
 		value := pool.ShareValue(s.SharesOwned)
-		p.positions[owner] = swapPosition{shares: s.SharesOwned, value: value}
+		p.positions[owner] = swapPosition{record: s, value: value}
 		p.owned = p.owned.Add(s.SharesOwned)
 		p.floored = p.floored.Add(value...)
 	}
@@ -166,7 +169,48 @@ func mustReadSwapCustody(t *testing.T, app *App, ctx sdk.Context) swapInventory 
 	t.Helper()
 	inv, err := readSwapCustody(app, ctx)
 	require.NoError(t, err)
+	for _, id := range slices.Sorted(maps.Keys(inv.pools)) {
+		p := inv.pools[id]
+		p.allocations = checkSwapAllocation(t, p)
+	}
 	return inv
+}
+
+// Compare the proposed returns to the ordinary opening quotes. Include every
+// owner, even if neither side would produce a Bank transfer.
+func checkSwapAllocation(t *testing.T, p *swapPoolCustody) []settlement.Allocation {
+	t.Helper()
+	shares := make(swap.ShareRecords, 0, len(p.positions))
+	for _, pos := range p.positions {
+		shares = append(shares, pos.record)
+	}
+	rows, err := settlement.AllocatePool(p.PoolRecord, shares)
+	require.NoError(t, err)
+	require.Len(t, rows, len(shares))
+	var allocated sdk.Coins
+	reserves := p.Reserves()
+	for i, row := range rows {
+		if i > 0 {
+			require.Negative(t, bytes.Compare(rows[i-1].Owner, row.Owner))
+		}
+		pos, found := p.positions[row.Owner.String()]
+		require.True(t, found)
+		require.Equal(t, p.PoolID, row.PoolID)
+		require.Equal(t, pos.record.SharesOwned, row.Shares)
+		require.Equal(t, p.ReservesA.Denom, row.AmountA.Denom)
+		require.Equal(t, p.ReservesB.Denom, row.AmountB.Denom)
+		for j, coin := range []sdk.Coin{row.AmountA, row.AmountB} {
+			// Being strictly within one unit of the exact quota also rules
+			// out rounding an integral entitlement up by one.
+			exact := new(big.Int).Mul(reserves[j].Amount.BigInt(), row.Shares.BigInt())
+			diff := new(big.Int).Mul(coin.Amount.BigInt(), p.TotalShares.BigInt())
+			diff.Sub(diff, exact)
+			require.Negative(t, diff.Abs(diff).Cmp(p.TotalShares.BigInt()), "%s %s", row.Owner, coin.Denom)
+		}
+		allocated = allocated.Add(row.AmountA, row.AmountB)
+	}
+	require.Equal(t, reserves, allocated)
+	return rows
 }
 
 func TestSwapCustody(t *testing.T) {
@@ -207,10 +251,16 @@ func TestSwapCustody(t *testing.T) {
 	require.Equal(t, swapRecipient{}, inv.owners[bob.String()])
 	first := inv.pools[p.PoolID]
 	require.Len(t, first.positions, 3)
-	require.Equal(t, swapPosition{sdk.NewInt(31), sdk.NewCoins(hard(3853))}, first.positions[alice.String()])
+	require.Equal(t, sdk.NewInt(31), first.positions[alice.String()].record.SharesOwned)
+	require.Equal(t, sdk.NewCoins(hard(3853)), first.positions[alice.String()].value)
 	require.Equal(t, sdk.NewCoins(hard(1243)), first.positions[bob.String()].value)
 	require.Equal(t, sdk.NewCoins(hard(2), usdx(1)), p.Reserves().Sub(first.floored...))
 	require.Equal(t, q.Reserves(), inv.pools[q.PoolID].positions[bob.String()].value)
+	require.Equal(t, hard(3854), first.allocations[0].AmountA)
+	require.Equal(t, usdx(0), first.allocations[0].AmountB)
+	require.Equal(t, hard(1243), first.allocations[1].AmountA)
+	require.Equal(t, usdx(0), first.allocations[1].AmountB)
+	require.Equal(t, usdx(12), inv.pools[q.PoolID].allocations[0].AmountB)
 	require.Equal(t, inv, mustReadSwapCustody(t, &a.App, ctx))
 	require.Equal(t, pools, k.GetAllPools(ctx))
 	require.Equal(t, shares, k.GetAllDepositorShares(ctx))
@@ -222,13 +272,16 @@ func TestSwapCustody(t *testing.T) {
 	other, _ := ctx.CacheContext()
 	k.SetDepositorShares(other, swap.NewShareRecord(alice, p.PoolID, sdk.NewInt(10)))
 	k.SetDepositorShares(other, swap.NewShareRecord(bob, p.PoolID, sdk.NewInt(31)))
-	require.NotEqual(t, inv, mustReadSwapCustody(t, &a.App, other))
+	changed := mustReadSwapCustody(t, &a.App, other)
+	require.NotEqual(t, inv, changed)
+	require.NotEqual(t, first.allocations, changed.pools[p.PoolID].allocations)
+	require.Equal(t, inv.pools[q.PoolID].allocations, changed.pools[q.PoolID].allocations)
 
 	// After the large exit, neither remaining owner can withdraw independently.
 	require.NoError(t, k.Withdraw(ctx, carol, sdk.NewInt(959), hard(1), usdx(1)))
 	for _, owner := range []sdk.AccAddress{alice, bob} {
-		pos := first.positions[owner.String()]
-		require.ErrorIs(t, k.Withdraw(ctx, owner, pos.shares, hard(1), usdx(1)), swap.ErrInsufficientLiquidity)
+		owned := first.positions[owner.String()].record.SharesOwned
+		require.ErrorIs(t, k.Withdraw(ctx, owner, owned, hard(1), usdx(1)), swap.ErrInsufficientLiquidity)
 	}
 	after := mustReadSwapCustody(t, &a.App, ctx)
 	require.Equal(t, sdk.NewCoins(hard(5098), usdx(1)), after.pools[p.PoolID].Reserves())
