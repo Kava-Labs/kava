@@ -69,6 +69,7 @@ func TestV029ProtocolFlows(t *testing.T) {
 			var header tmproto.Header
 			var votes []abci.VoteInfo
 			var initialReserve sdk.Coins
+			var beforeRestart swapInventory
 			reserve := func(app *App, ctx sdk.Context) sdk.Coins {
 				addr := app.accountKeeper.GetModuleAddress(kavadist.KavaDistMacc)
 				return app.bankKeeper.GetAllBalances(ctx, addr)
@@ -97,6 +98,7 @@ func TestV029ProtocolFlows(t *testing.T) {
 				seedLiquidDelegation(t, app, ctx, val, 10_000_000)
 				user.enter(t, app, ctx)
 				checkVaults := expectVaultsUnchanged(t, app, ctx)
+				wantSwap := mustReadSwapCustody(t, app, ctx)
 				requireRetiredIncentive(t, app, ctx)
 				liquidAddr := app.accountKeeper.GetModuleAddress(liquid.ModuleAccountName)
 				liquidBefore := app.bankKeeper.GetAllBalances(ctx, liquidAddr)
@@ -127,7 +129,9 @@ func TestV029ProtocolFlows(t *testing.T) {
 				require.Equal(t, initialReserve, reserve(app, ctx))
 				requireRetiredSubspace(t, app, ctx, savings.ModuleName)
 				checkVaults(ctx)
+				require.Equal(t, wantSwap, mustReadSwapCustody(t, app, ctx))
 				user.modify(t, app, ctx)
+				beforeRestart = mustReadSwapCustody(t, app, ctx)
 				commit(app)
 			})
 
@@ -141,7 +145,9 @@ func TestV029ProtocolFlows(t *testing.T) {
 				require.True(t, found)
 				require.Equal(t, header.Height-genesis.InitialHeight, info.IndexOffset)
 				requireRetiredSubspace(t, app, ctx, savings.ModuleName)
+				require.Equal(t, beforeRestart, mustReadSwapCustody(t, app, ctx))
 				user.exit(t, app, ctx)
+				mustReadSwapCustody(t, app, ctx)
 				user.liquidate(t, app, ctx)
 				commit(app)
 			})
