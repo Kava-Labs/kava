@@ -20,14 +20,31 @@ import (
 var legacyBEP3Denoms = []string{"bnb", "btcb", "busd", "xrpb"}
 
 type bep3Conversion struct {
-	pair              evmutiltypes.ConversionPair
-	bank              sdk.Coin
-	total, locked     *big.Int
-	owners            int
-	balances, storage []byte
+	bep3Backing
+	owners   int
+	balances []byte
+}
+
+type bep3Backing struct {
+	pair          evmutiltypes.ConversionPair
+	bank          sdk.Coin
+	total, locked *big.Int
+	storage       []byte
 }
 
 func readBEP3Conversion(t *testing.T, app *App, ctx sdk.Context, denom string) bep3Conversion {
+	t.Helper()
+	c := bep3Conversion{bep3Backing: readBEP3Backing(t, app, ctx, denom)}
+	h := sha256.New()
+	visitBEP3Balances(t, app, ctx, c.bank, func(address string, balance sdk.Coin) {
+		fmt.Fprintf(h, "%s:%s\n", address, balance)
+		c.owners++
+	})
+	c.balances = h.Sum(nil)
+	return c
+}
+
+func readBEP3Backing(t *testing.T, app *App, ctx sdk.Context, denom string) bep3Backing {
 	t.Helper()
 	// Even balanceOf and totalSupply use ApplyMessage. Never commit the
 	// EVM calls or charge their gas to the block being checked.
@@ -45,10 +62,7 @@ func readBEP3Conversion(t *testing.T, app *App, ctx sdk.Context, denom string) b
 	reverse, err := k.GetEnabledConversionPairFromERC20Address(ctx, contract)
 	require.NoError(t, err)
 	require.Equal(t, pair, reverse)
-	// A transfer between two holders would leave both supply and escrow
-	// unchanged. Include the native balances and the contract's own storage.
 	bank := app.bankKeeper.GetSupply(ctx, denom)
-	owners, balances := bep3Balances(t, app, ctx, bank)
 	storage := sha256.New()
 	evm.ForEachStorage(ctx, contract.Address, func(key, value common.Hash) bool {
 		storage.Write(key[:])
@@ -60,18 +74,14 @@ func readBEP3Conversion(t *testing.T, app *App, ctx sdk.Context, denom string) b
 	require.NoError(t, err, denom)
 	locked, err := k.QueryERC20BalanceOf(ctx, contract, evmutiltypes.NewInternalEVMAddress(evmutiltypes.ModuleEVMAddress))
 	require.NoError(t, err, denom)
-	return bep3Conversion{
-		pair: pair, bank: bank, total: total, locked: locked,
-		owners: owners, balances: balances, storage: storage.Sum(nil),
-	}
+	return bep3Backing{pair: pair, bank: bank, total: total, locked: locked, storage: storage.Sum(nil)}
 }
 
 // Use the denom index in key order, and reconcile it against Bank supply.
-func bep3Balances(t *testing.T, app *App, ctx sdk.Context, supply sdk.Coin) (int, []byte) {
+func visitBEP3Balances(t *testing.T, app *App, ctx sdk.Context, supply sdk.Coin, visit func(string, sdk.Coin)) {
 	t.Helper()
-	h := sha256.New()
+	ctx = ctx.WithGasMeter(sdk.NewInfiniteGasMeter())
 	total := sdk.ZeroInt()
-	var count int
 	page := &query.PageRequest{Limit: 500}
 	for {
 		resp, err := app.bankKeeper.DenomOwners(sdk.WrapSDKContext(ctx), &banktypes.QueryDenomOwnersRequest{
@@ -79,9 +89,8 @@ func bep3Balances(t *testing.T, app *App, ctx sdk.Context, supply sdk.Coin) (int
 		})
 		require.NoError(t, err)
 		for _, owner := range resp.DenomOwners {
-			fmt.Fprintf(h, "%s:%s\n", owner.Address, owner.Balance)
+			visit(owner.Address, owner.Balance)
 			total = total.Add(owner.Balance.Amount)
-			count++
 		}
 		page.Key = resp.Pagination.NextKey
 		if len(page.Key) == 0 {
@@ -89,7 +98,6 @@ func bep3Balances(t *testing.T, app *App, ctx sdk.Context, supply sdk.Coin) (int
 		}
 	}
 	require.Equal(t, supply.Amount, total, supply.Denom)
-	return count, h.Sum(nil)
 }
 
 func TestBEP3ConversionsWithoutSwapAssets(t *testing.T) {
