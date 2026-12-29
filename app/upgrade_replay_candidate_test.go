@@ -35,11 +35,13 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 	var calls int
 	var steps []expectedRepair
 	var receipts []abci.Event
+	var wantSwap swapInventory
 	app := openReplayApp(t, home, func(app *App) {
 		app.upgradeKeeper.SetUpgradeHandler(replayPlanName, func(
 			ctx sdk.Context, _ upgradetypes.Plan, from module.VersionMap,
 		) (module.VersionMap, error) {
 			calls++
+			checkSwapSettlement(t, app, ctx, wantSwap)
 			checkCommittees := expectMemberCommittees(t, app, ctx)
 			check := checkRepairAccounting(t, app, ctx, steps)
 			versions, err := app.runV029Upgrade(ctx, from, replayRewardFunding())
@@ -97,7 +99,7 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 	require.NoError(t, err)
 	wantBEP3 := replayBEP3(t, app, before.WithBlockHeader(*r.blocks[1].Block.Header.ToProto()).WithChainID(r.Chain), true)
 	checkVaults := expectVaultsUnchanged(t, app, before)
-	wantSwap := mustReadSwapCustody(t, app, before)
+	wantSwap = mustReadSwapCustody(t, app, before)
 	if phase == "resume" {
 		logSwapCustody(plan.Height-1, wantSwap)
 		logSwapAllocations(plan.Height-1, wantSwap)
