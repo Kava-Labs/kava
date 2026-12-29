@@ -709,8 +709,6 @@ func NewApp(
 		keys[committeetypes.StoreKey],
 		committeeGovRouter,
 		app.paramsKeeper,
-		app.accountKeeper,
-		app.bankKeeper,
 	)
 
 	// register the staking hooks
@@ -788,7 +786,7 @@ func NewApp(
 		swap.NewAppModule(app.swapKeeper, app.accountKeeper),
 		cdp.NewAppModule(app.cdpKeeper, app.accountKeeper, app.pricefeedKeeper, app.bankKeeper),
 		hard.NewAppModule(app.hardKeeper, app.accountKeeper, app.bankKeeper, app.pricefeedKeeper),
-		committee.NewAppModule(app.committeeKeeper, app.accountKeeper),
+		committee.NewAppModule(app.committeeKeeper, app.bankKeeper),
 		incentive.NewAppModule(keys[incentivetypes.StoreKey], keys[paramstypes.StoreKey]),
 		evmutil.NewAppModule(app.evmutilKeeper, app.bankKeeper, app.accountKeeper),
 		savings.NewAppModule(app.savingsKeeper, app.accountKeeper, keys[paramstypes.StoreKey]),

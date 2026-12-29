@@ -4,7 +4,7 @@ order: 6
 
 # Begin Block
 
-At the start of each block, proposals are processed. Active proposals with "first-past-the-post" vote tallying are evaluated and if they meet quorum and voting threshold requirements are enacted, resulting in the deletion of the proposal and any associated votes. If a "first-past-the-post" proposal doesn't meet quorum and voting threshold requirements by its deadline it is not enacted and is deleted. Proposals with "deadline" vote tallying are evaluated at their deadline before being deleted.
+At the start of each block the module checks active member proposals. A first-past-the-post proposal can pass as soon as the share of members who voted yes reaches the committee's threshold. A deadline proposal waits until its deadline. At the deadline the module closes any proposal that falls short as failed. Closing a proposal deletes it and its votes.
 
 ```go
 // BeginBlocker runs at the start of every block.

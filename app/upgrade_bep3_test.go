@@ -153,7 +153,7 @@ func TestV029BEP3Retirement(t *testing.T) {
 	updated, err := app.runV029Upgrade(ctx, versions, liquidRewardFunding{})
 	require.NoError(t, err)
 	require.Equal(t, uint64(2), updated[bep3.ModuleName])
-	require.Equal(t, uint64(5), updated[committee.ModuleName])
+	require.Equal(t, uint64(6), updated[committee.ModuleName])
 	require.Equal(t, app.mm.GetVersionMap(), updated)
 	again, err := app.runV029Upgrade(ctx, updated, liquidRewardFunding{})
 	require.NoError(t, err)

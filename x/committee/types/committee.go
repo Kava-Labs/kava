@@ -22,8 +22,7 @@ const MaxCommitteeDescriptionLength int = 512
 const (
 	BaseCommitteeType   = "kava/BaseCommittee"
 	MemberCommitteeType = "kava/MemberCommittee" // Committee is composed of member addresses that vote to enact proposals within their permissions
-	TokenCommitteeType  = "kava/TokenCommittee"  // Committee is composed of token holders with voting power determined by total token balance
-	BondDenom           = "ukava"
+	TokenCommitteeType  = "kava/TokenCommittee"  // Historical state and proposals only
 )
 
 // Marshal needed for protobuf compatibility.
@@ -279,65 +278,12 @@ func MustNewMemberCommittee(id uint64, description string, members []sdk.AccAddr
 // GetType is a getter for committee type
 func (c MemberCommittee) GetType() string { return MemberCommitteeType }
 
-// NewTokenCommittee instantiates a new instance of TokenCommittee
-func NewTokenCommittee(id uint64, description string, members []sdk.AccAddress, permissions []Permission,
-	threshold sdk.Dec, duration time.Duration, tallyOption TallyOption, quorum sdk.Dec, tallyDenom string,
-) (*TokenCommittee, error) {
-	permissionsAny, err := PackPermissions(permissions)
-	if err != nil {
-		return nil, err
-	}
-	return &TokenCommittee{
-		BaseCommittee: &BaseCommittee{
-			ID:               id,
-			Description:      description,
-			Members:          members,
-			Permissions:      permissionsAny,
-			VoteThreshold:    threshold,
-			ProposalDuration: duration,
-			TallyOption:      tallyOption,
-		},
-		Quorum:     quorum,
-		TallyDenom: tallyDenom,
-	}, nil
-}
-
-// MustNewTokenCommittee instantiates a new instance of TokenCommittee and panics on error
-func MustNewTokenCommittee(id uint64, description string, members []sdk.AccAddress, permissions []Permission,
-	threshold sdk.Dec, duration time.Duration, tallyOption TallyOption, quorum sdk.Dec, tallyDenom string,
-) *TokenCommittee {
-	committee, err := NewTokenCommittee(id, description, members, permissions, threshold, duration, tallyOption, quorum, tallyDenom)
-	if err != nil {
-		panic(err)
-	}
-	return committee
-}
-
-// GetType is a getter for committee type
+// TokenCommittee remains registered to decode pre-v6 state and transactions.
 func (c TokenCommittee) GetType() string { return TokenCommitteeType }
 
-// GetQuorum returns the quorum of the committee
-func (c TokenCommittee) GetQuorum() sdk.Dec { return c.Quorum }
-
-// GetTallyDenom returns the tally denom of the committee
-func (c TokenCommittee) GetTallyDenom() string { return c.TallyDenom }
-
-// Validate validates the committee's fields
+// Validate rejects both new genesis entries and governance changes.
 func (c TokenCommittee) Validate() error {
-	if c.TallyDenom == BondDenom {
-		return fmt.Errorf("invalid tally denom: %s", c.TallyDenom)
-	}
-
-	err := sdk.ValidateDenom(c.TallyDenom)
-	if err != nil {
-		return err
-	}
-
-	if c.Quorum.IsNil() || c.Quorum.IsNegative() || c.Quorum.GT(sdk.NewDec(1)) {
-		return fmt.Errorf("invalid quorum: %s", c.Quorum)
-	}
-
-	return c.BaseCommittee.Validate()
+	return fmt.Errorf("token committees are retired")
 }
 
 // ------------------------------------------

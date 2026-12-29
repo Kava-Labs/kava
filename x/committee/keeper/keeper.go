@@ -17,28 +17,24 @@ type Keeper struct {
 	cdc      codec.Codec
 	storeKey storetypes.StoreKey
 
-	paramKeeper   types.ParamKeeper
-	accountKeeper types.AccountKeeper
-	bankKeeper    types.BankKeeper
+	paramKeeper types.ParamKeeper
 
 	// Proposal router
 	router govv1beta1.Router
 }
 
 func NewKeeper(cdc codec.Codec, storeKey storetypes.StoreKey, router govv1beta1.Router,
-	paramKeeper types.ParamKeeper, ak types.AccountKeeper, sk types.BankKeeper,
+	paramKeeper types.ParamKeeper,
 ) Keeper {
 	// Logic in the keeper methods assume the set of gov handlers is fixed.
 	// So the gov router must be sealed so no handlers can be added or removed after the keeper is created.
 	router.Seal()
 
 	return Keeper{
-		cdc:           cdc,
-		storeKey:      storeKey,
-		paramKeeper:   paramKeeper,
-		accountKeeper: ak,
-		bankKeeper:    sk,
-		router:        router,
+		cdc:         cdc,
+		storeKey:    storeKey,
+		paramKeeper: paramKeeper,
+		router:      router,
 	}
 }
 

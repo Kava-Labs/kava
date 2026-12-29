@@ -42,6 +42,7 @@ Ref: https://keepachangelog.com/en/1.0.0/
 
 ### State Machine Breaking Changes
 
+- (committee) Retire token-weighted committees and close their outstanding proposals as failed. Keep member voting, KAVA governance and all token balances unchanged.
 - (bep3) Retire atomic swaps after verifying there are no outstanding claims, refunds or transfers in progress. Remove swap state, mint and burn permissions, Committee parameter rules and automatic deputy mempool access. Preserve all balances, Issuance and EVM conversions.
 - (kavadist) Retire inflation and infrastructure payouts, revoke mint permission and remove the obsolete schedules and committee grants. Community pool multi-spend proposals remain available.
 - (community) Remove the one-time inflation switch and fund consolidation. Preserve the current staking reward rate, payout timing and fractional remainder.

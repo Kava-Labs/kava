@@ -20,7 +20,7 @@ order: 2
 
 ## Committees
 
-Each committee conforms to the `Committee` interface and is defined as either a `MemberCommittee` or a `TokenCommittee`:
+A `MemberCommittee` implements the `Committee` interface. The codec also recognizes `TokenCommittee` for historical transactions and migration. Genesis and governance reject token committees.
 
 ```go
 // Committee is an interface for handling common actions on committees
@@ -62,16 +62,7 @@ type BaseCommittee struct {
 type MemberCommittee struct {
 	BaseCommittee `json:"base_committee" yaml:"base_committee"`
 }
-
-// TokenCommittee supports voting on proposals by token holders
-type TokenCommittee struct {
-	BaseCommittee `json:"base_committee" yaml:"base_committee"`
-	Quorum        sdk.Dec `json:"quorum" yaml:"quorum"`
-	TallyDenom    string  `json:"tally_denom" yaml:"tally_denom"`
-}
 ```
-
-
 
 ## Store
 

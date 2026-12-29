@@ -3,7 +3,6 @@ package testutil
 import (
 	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	bankkeeper "github.com/cosmos/cosmos-sdk/x/bank/keeper"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/kava-labs/kava/app"
@@ -16,7 +15,6 @@ type Suite struct {
 	suite.Suite
 
 	Keeper      keeper.Keeper
-	BankKeeper  bankkeeper.Keeper
 	App         app.TestApp
 	Ctx         sdk.Context
 	QueryClient types.QueryClient
@@ -29,7 +27,6 @@ func (suite *Suite) SetupTest() {
 	app.SetBech32AddressPrefixes(config)
 	suite.App = app.NewTestApp()
 	suite.Keeper = suite.App.GetCommitteeKeeper()
-	suite.BankKeeper = suite.App.GetBankKeeper()
 	suite.Ctx = suite.App.NewContext(true, tmproto.Header{})
 	_, accAddresses := app.GeneratePrivKeyAddressPairs(10)
 	suite.Addresses = accAddresses

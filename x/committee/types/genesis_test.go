@@ -45,17 +45,6 @@ func TestGenesisState_Validate(t *testing.T) {
 				time.Hour*24*21,
 				types.TALLY_OPTION_FIRST_PAST_THE_POST,
 			),
-			types.MustNewTokenCommittee(
-				3,
-				"This token committee is for testing.",
-				addresses[:3],
-				nil,
-				testutil.D("0.8"),
-				time.Hour*24*21,
-				types.TALLY_OPTION_DEADLINE,
-				sdk.MustNewDecFromStr("0.4"),
-				"hard",
-			),
 		},
 		types.Proposals{
 			types.MustNewProposal(

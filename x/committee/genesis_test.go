@@ -43,18 +43,6 @@ func (suite *GenesisTestSuite) TestInitGenesis() {
 		types.TALLY_OPTION_FIRST_PAST_THE_POST,
 	)
 
-	tokenCom := types.MustNewTokenCommittee(
-		1,
-		"This token committee is for testing.",
-		suite.addresses[:2],
-		[]types.Permission{&types.GodPermission{}},
-		testutil.D("0.667"),
-		time.Hour*24*7,
-		types.TALLY_OPTION_FIRST_PAST_THE_POST,
-		testutil.D("0.4"),
-		"hard",
-	)
-
 	// Most genesis validation tests are located in the types directory. The 'invalid' test cases are
 	// randomly selected subset of those tests.
 	testCases := []struct {
@@ -78,14 +66,14 @@ func (suite *GenesisTestSuite) TestInitGenesis() {
 			expectPass: true,
 		},
 		{
-			name: "token committee is correctly validated",
+			name: "retired token committee is rejected",
 			genState: types.NewGenesisState(
 				1,
-				[]types.Committee{tokenCom},
+				[]types.Committee{&types.TokenCommittee{BaseCommittee: memberCom.BaseCommittee, Quorum: sdk.OneDec(), TallyDenom: "hard"}},
 				[]types.Proposal{},
 				[]types.Vote{},
 			),
-			expectPass: true,
+			expectPass: false,
 		},
 		{
 			name: "invalid: duplicate committee ID",

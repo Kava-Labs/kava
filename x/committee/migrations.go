@@ -28,6 +28,10 @@ func (am AppModule) migrate4to5(ctx sdk.Context) error {
 	return am.removeParamPermissions(ctx, bep3.ModuleName)
 }
 
+func (am AppModule) migrate5to6(ctx sdk.Context) error {
+	return am.keeper.RetireTokenCommittees(ctx, am.bankKeeper)
+}
+
 // Change only the committees that could edit the retired parameter subspace.
 // GetCommittees closes the store iterator before we write any changes.
 func (am AppModule) removeParamPermissions(ctx sdk.Context, subspace string) error {
