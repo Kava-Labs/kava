@@ -205,7 +205,8 @@ func expectMemberCommittees(t *testing.T, app *App, ctx sdk.Context) func() {
 	var members []uint64
 	for _, com := range k.GetCommittees(ctx) {
 		if token, ok := com.(*committee.TokenCommittee); ok {
-			fmt.Printf("retiring committee id=%d denom=%s proposals=%d\n", token.ID, token.TallyDenom, len(k.GetProposalsByCommittee(ctx, token.ID)))
+			count := len(k.GetProposalsByCommittee(ctx, token.ID))
+			fmt.Printf("retiring committee id=%d denom=%s proposals=%d\n", token.ID, token.TallyDenom, count)
 			continue
 		}
 		members = append(members, com.GetID())

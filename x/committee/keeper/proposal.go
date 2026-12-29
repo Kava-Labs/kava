@@ -156,7 +156,9 @@ func (k Keeper) ProcessProposals(ctx sdk.Context) {
 }
 
 // GetMemberCommitteeProposalResult gets the result of a member committee proposal
-func (k Keeper) GetMemberCommitteeProposalResult(ctx sdk.Context, proposalID uint64, committee *types.MemberCommittee) bool {
+func (k Keeper) GetMemberCommitteeProposalResult(
+	ctx sdk.Context, proposalID uint64, committee *types.MemberCommittee,
+) bool {
 	currVotes := k.TallyMemberCommitteeVotes(ctx, proposalID)
 	possibleVotes := sdk.NewDec(int64(len(committee.GetMembers())))
 	return currVotes.GTE(committee.GetVoteThreshold().Mul(possibleVotes)) // vote threshold requirements
@@ -229,7 +231,9 @@ func (k Keeper) CloseProposal(ctx sdk.Context, proposal types.Proposal, outcome 
 	k.closeProposal(ctx, proposal, outcome, tally)
 }
 
-func (k Keeper) closeProposal(ctx sdk.Context, proposal types.Proposal, outcome types.ProposalOutcome, tally *types.QueryTallyResponse) {
+func (k Keeper) closeProposal(
+	ctx sdk.Context, proposal types.Proposal, outcome types.ProposalOutcome, tally *types.QueryTallyResponse,
+) {
 	var bz []byte
 	if tally != nil {
 		bz = k.cdc.MustMarshalJSON(tally)

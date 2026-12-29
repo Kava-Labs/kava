@@ -68,16 +68,16 @@ func (gs GenesisState) Validate() error {
 		return err
 	}
 	for _, com := range committees {
+		// Reject retired types before reading their embedded committee fields.
+		if err := com.Validate(); err != nil {
+			return fmt.Errorf("invalid committee: %w", err)
+		}
+
 		// check there are no duplicate IDs
 		if _, ok := committeeMap[com.GetID()]; ok {
 			return fmt.Errorf("duplicate committee ID found in genesis state; id: %d", com.GetID())
 		}
 		committeeMap[com.GetID()] = true
-
-		// validate committee
-		if err := com.Validate(); err != nil {
-			return err
-		}
 	}
 
 	// validate proposals

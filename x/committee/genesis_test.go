@@ -69,7 +69,9 @@ func (suite *GenesisTestSuite) TestInitGenesis() {
 			name: "retired token committee is rejected",
 			genState: types.NewGenesisState(
 				1,
-				[]types.Committee{&types.TokenCommittee{BaseCommittee: memberCom.BaseCommittee, Quorum: sdk.OneDec(), TallyDenom: "hard"}},
+				[]types.Committee{&types.TokenCommittee{
+					BaseCommittee: memberCom.BaseCommittee, Quorum: sdk.OneDec(), TallyDenom: hardDenom,
+				}},
 				[]types.Proposal{},
 				[]types.Vote{},
 			),

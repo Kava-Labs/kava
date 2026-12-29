@@ -37,7 +37,8 @@ func TestV029CommitteeRetirement(t *testing.T) {
 		require.True(t, found)
 		member := god.GetMembers()[0]
 		plan := upgrade.Plan{Name: t.Name(), Height: header.Height + 2}
-		id, err := k.SubmitProposal(ctx, member, god.GetID(), upgrade.NewSoftwareUpgradeProposal("Upgrade", "Rehearsal", plan))
+		proposal := upgrade.NewSoftwareUpgradeProposal("Upgrade", "Rehearsal", plan)
+		id, err := k.SubmitProposal(ctx, member, god.GetID(), proposal)
 		require.NoError(t, err)
 		require.NoError(t, k.AddVote(ctx, id, member, committee.VOTE_TYPE_YES))
 		app.EndBlock(abci.RequestEndBlock{Height: header.Height})

@@ -31,7 +31,9 @@ func (k Keeper) RetireTokenCommittees(ctx sdk.Context, bank types.BankKeeper) er
 // Preserve the pre-retirement proposal_close event. Each voter's bank
 // balance counts toward participation, including abstentions. No quorum or
 // threshold can trigger execution during the migration.
-func (k Keeper) finalTokenTally(ctx sdk.Context, bank types.BankKeeper, token *types.TokenCommittee, id uint64) *types.QueryTallyResponse {
+func (k Keeper) finalTokenTally(
+	ctx sdk.Context, bank types.BankKeeper, token *types.TokenCommittee, id uint64,
+) *types.QueryTallyResponse {
 	tally := &types.QueryTallyResponse{
 		ProposalID:    id,
 		YesVotes:      sdk.ZeroDec(),

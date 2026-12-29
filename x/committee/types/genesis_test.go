@@ -14,6 +14,11 @@ import (
 	"github.com/kava-labs/kava/x/committee/types"
 )
 
+func TestGenesisRejectsRetiredCommitteeWithoutBase(t *testing.T) {
+	gs := types.NewGenesisState(1, []types.Committee{&types.TokenCommittee{}}, nil, nil)
+	require.ErrorContains(t, gs.Validate(), "token committees are retired")
+}
+
 func TestGenesisState_Validate(t *testing.T) {
 	testTime := time.Date(1998, time.January, 1, 0, 0, 0, 0, time.UTC)
 	addresses := []sdk.AccAddress{

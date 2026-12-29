@@ -185,6 +185,8 @@ func runCommitteeMigrations(t *testing.T, a app.TestApp, ctx sdk.Context, from u
 	require.Equal(t, module.VersionMap{types.ModuleName: 6}, versions)
 }
 
+const hardDenom = "hard"
+
 func TestRetireTokenCommittees(t *testing.T) {
 	for from := uint64(1); from <= 5; from++ {
 		t.Run(fmt.Sprintf("v%d", from), func(t *testing.T) {
@@ -194,10 +196,10 @@ func TestRetireTokenCommittees(t *testing.T) {
 			bank := a.GetBankKeeper()
 			_, voters := app.GeneratePrivKeyAddressPairs(4)
 			coins := []sdk.Coins{
-				sdk.NewCoins(sdk.NewInt64Coin("hard", 7), sdk.NewInt64Coin("swp", 2)),
-				sdk.NewCoins(sdk.NewInt64Coin("hard", 3)),
-				sdk.NewCoins(sdk.NewInt64Coin("hard", 1)),
-				sdk.NewCoins(sdk.NewInt64Coin("hard", 5)),
+				sdk.NewCoins(sdk.NewInt64Coin(hardDenom, 7), sdk.NewInt64Coin("swp", 2)),
+				sdk.NewCoins(sdk.NewInt64Coin(hardDenom, 3)),
+				sdk.NewCoins(sdk.NewInt64Coin(hardDenom, 1)),
+				sdk.NewCoins(sdk.NewInt64Coin(hardDenom, 5)),
 			}
 			for i, voter := range voters {
 				require.NoError(t, a.FundAccount(ctx, voter, coins[i]))
@@ -220,12 +222,14 @@ func TestRetireTokenCommittees(t *testing.T) {
 			}{
 				{1000, "other", []uint64{7}},
 				{257, "swp", []uint64{1}},
-				{9, "hard", []uint64{50, 2}},
+				{9, hardDenom, []uint64{50, 2}},
 				{5, "unused", nil},
 			} {
 				base := *member.BaseCommittee
 				base.ID = tc.id
-				k.SetCommittee(ctx, &types.TokenCommittee{BaseCommittee: &base, Quorum: sdk.MustNewDecFromStr("0.1"), TallyDenom: tc.denom})
+				k.SetCommittee(ctx, &types.TokenCommittee{
+					BaseCommittee: &base, Quorum: sdk.MustNewDecFromStr("0.1"), TallyDenom: tc.denom,
+				})
 				for _, id := range tc.proposals {
 					k.SetProposal(ctx, types.MustNewProposal(text, id, tc.id, testTime.Add(time.Hour)))
 				}
@@ -272,7 +276,7 @@ func TestRetireTokenCommittees(t *testing.T) {
 			for i, voter := range voters {
 				require.Equal(t, coins[i], bank.GetAllBalances(ctx, voter))
 			}
-			require.Equal(t, sdk.NewInt64Coin("hard", 16), bank.GetSupply(ctx, "hard"))
+			require.Equal(t, sdk.NewInt64Coin(hardDenom, 16), bank.GetSupply(ctx, hardDenom))
 			require.Equal(t, sdk.NewInt64Coin("swp", 2), bank.GetSupply(ctx, "swp"))
 
 			// No token committees left, even if the migration is called again.
