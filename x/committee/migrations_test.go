@@ -234,6 +234,14 @@ func TestRetireTokenCommittees(t *testing.T) {
 			k.SetVote(ctx, types.NewVote(2, voters[1], types.VOTE_TYPE_NO))
 			k.SetVote(ctx, types.NewVote(2, voters[2], types.VOTE_TYPE_ABSTAIN))
 			k.SetVote(ctx, types.NewVote(1, voters[0], types.VOTE_TYPE_YES))
+			// A raw legacy record can still be queried, but cannot accept new
+			// proposals, votes or live tally requests.
+			_, err := k.SubmitProposal(ctx, voters[0], 9, text)
+			require.ErrorIs(t, err, types.ErrUnknownCommittee)
+			require.ErrorIs(t, k.AddVote(ctx, 2, voters[0], types.VOTE_TYPE_YES), types.ErrUnknownCommittee)
+			_, found := k.GetProposalTallyResponse(ctx, 2)
+			require.False(t, found)
+
 			ctx = ctx.WithEventManager(sdk.NewEventManager())
 			runCommitteeMigrations(t, a, ctx, from)
 			require.Equal(t, kept, a.AppCodec().MustMarshal(committee.ExportGenesis(ctx, k)))

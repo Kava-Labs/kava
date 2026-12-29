@@ -20,6 +20,8 @@ import (
 	"github.com/cosmos/cosmos-sdk/version"
 	upgradetypes "github.com/cosmos/cosmos-sdk/x/upgrade/types"
 	"github.com/stretchr/testify/require"
+
+	committee "github.com/kava-labs/kava/x/committee/types"
 )
 
 // TestUpgradeReplayCandidate runs U and U+1, then U+2 in a fresh process.
@@ -36,9 +38,11 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 			ctx sdk.Context, _ upgradetypes.Plan, from module.VersionMap,
 		) (module.VersionMap, error) {
 			calls++
+			checkCommittees := expectMemberCommittees(t, app, ctx)
 			check := checkRepairAccounting(t, app, ctx, steps)
 			versions, err := app.runV029Upgrade(ctx, from, replayRewardFunding())
 			require.NoError(t, err)
+			checkCommittees()
 			receipts = check()
 			return versions, nil
 		})
@@ -112,6 +116,9 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 		commitReplayBlock(t, app, home, block, &s)
 		ctx = app.NewContext(true, req.Header)
 		checkRewards(ctx, events)
+		for _, com := range app.committeeKeeper.GetCommittees(ctx) {
+			require.IsType(t, &committee.MemberCommittee{}, com)
+		}
 		checkVaults(ctx)
 		require.Equal(t, wantBEP3, replayBEP3(t, app, ctx, false), "BEP3 at %d", req.Header.Height)
 		custody, err := readBKAVACustody(app, ctx)
@@ -186,4 +193,42 @@ func replayVersions(t *testing.T, stored, active module.VersionMap) module.Versi
 	}
 	fmt.Printf("module versions %v\nmodule migrations %d\n", active, migrations)
 	return want
+}
+
+// Check the upgrade itself before Committee can process any surviving votes.
+// Earlier module migrations also remove retired parameter permissions.
+func expectMemberCommittees(t *testing.T, app *App, ctx sdk.Context) func() {
+	t.Helper()
+	k := app.committeeKeeper
+	next, err := k.GetNextProposalID(ctx)
+	require.NoError(t, err)
+	var members []uint64
+	for _, com := range k.GetCommittees(ctx) {
+		if token, ok := com.(*committee.TokenCommittee); ok {
+			fmt.Printf("retiring committee id=%d denom=%s proposals=%d\n", token.ID, token.TallyDenom, len(k.GetProposalsByCommittee(ctx, token.ID)))
+			continue
+		}
+		members = append(members, com.GetID())
+	}
+	proposals := slices.DeleteFunc(k.GetProposals(ctx), func(p committee.Proposal) bool {
+		return !slices.Contains(members, p.CommitteeID)
+	})
+	votes := slices.DeleteFunc(k.GetVotes(ctx), func(v committee.Vote) bool {
+		return !slices.ContainsFunc(proposals, func(p committee.Proposal) bool { return p.ID == v.ProposalID })
+	})
+	return func() {
+		t.Helper()
+		got := k.GetCommittees(ctx)
+		require.Len(t, got, len(members))
+		for i, com := range got {
+			require.IsType(t, &committee.MemberCommittee{}, com)
+			require.Equal(t, members[i], com.GetID())
+		}
+		id, err := k.GetNextProposalID(ctx)
+		require.NoError(t, err)
+		require.Equal(t, next, id)
+		require.Equal(t, proposals, k.GetProposals(ctx))
+		require.Equal(t, votes, k.GetVotes(ctx))
+		fmt.Printf("member committees ids=%v next=%d proposals=%d votes=%d\n", members, id, len(proposals), len(votes))
+	}
 }
