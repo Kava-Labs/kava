@@ -10,6 +10,7 @@ import (
 	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
+	auth "github.com/cosmos/cosmos-sdk/x/auth/types"
 	legacygov "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
 	upgrade "github.com/cosmos/cosmos-sdk/x/upgrade/types"
 	"github.com/stretchr/testify/require"
@@ -54,6 +55,7 @@ func TestV029SwapSettlement(t *testing.T) {
 	var header tmproto.Header
 	var votes []abci.VoteInfo
 	var owner sdk.AccAddress
+	var account auth.AccountI
 	var want sdk.Coins
 	var params swap.Params
 	var plan upgrade.Plan
@@ -61,6 +63,7 @@ func TestV029SwapSettlement(t *testing.T) {
 		t.Helper()
 		require.Equal(t, plan.Height, app.upgradeKeeper.GetDoneHeight(ctx, plan.Name))
 		require.Equal(t, params, app.swapKeeper.GetParams(ctx))
+		require.Equal(t, account, app.accountKeeper.GetAccount(ctx, owner))
 		require.Equal(t, want, app.bankKeeper.GetAllBalances(ctx, owner))
 		require.Empty(t, mustReadSwapCustody(t, app, ctx).bank)
 		require.Empty(t, app.swapKeeper.GetAllPools(ctx))
@@ -71,23 +74,28 @@ func TestV029SwapSettlement(t *testing.T) {
 	run(func(app *App) {
 		header, votes = initInternalTestnet(t, app, genesis)
 		ctx := nextProtocolBlock(t, app, &header, votes)
-		// The internal genesis records a single LP across all pools but
-		// omits that account from Auth. Fund the voter only in this test.
+		// The only LP starts with an Auth account and no Bank balance.
 		positions := app.swapKeeper.GetAllDepositorShares(ctx)
-		require.NotEmpty(t, positions)
+		require.Len(t, positions, 4)
 		owner = positions[0].Depositor
-		if app.accountKeeper.GetAccount(ctx, owner) == nil {
-			trial, _ := ctx.CacheContext()
-			require.ErrorContains(t, rehearseSwapSettlement(app, trial), "missing owner")
-			require.Empty(t, trial.EventManager().Events())
-		}
-		require.NoError(t, TestApp{App: *app}.FundAccount(ctx, owner, sdk.NewCoins(sdk.NewInt64Coin("swp", 7))))
+		account = app.accountKeeper.GetAccount(ctx, owner)
+		require.IsType(t, &auth.BaseAccount{}, account)
+		require.Empty(t, app.bankKeeper.GetAllBalances(ctx, owner))
 		opening := mustReadSwapCustody(t, app, ctx)
 		require.Len(t, opening.owners, 1)
-		require.True(t, opening.bank.AmountOf("swp").IsPositive())
-		balance := app.bankKeeper.GetAllBalances(ctx, owner)
-		want = balance.Add(opening.bank...)
+		require.Len(t, opening.pools, 4)
+		want = opening.bank
+		require.Len(t, want, 5)
+		require.True(t, want.AmountOf("swp").IsPositive())
 		params = app.swapKeeper.GetParams(ctx)
+
+		// Reproduce the old fixture without the LP account on a discarded copy.
+		trial, _ := ctx.CacheContext()
+		app.accountKeeper.RemoveAccount(trial, account)
+		missing := mustReadSwapCustody(t, app, trial)
+		require.ErrorContains(t, rehearseSwapSettlement(app, trial), "missing owner")
+		require.Empty(t, trial.EventManager().Events())
+		require.Equal(t, missing, mustReadSwapCustody(t, app, trial))
 
 		k := app.committeeKeeper
 		base := *k.GetCommittees(ctx)[0].(*committee.MemberCommittee).BaseCommittee
@@ -98,6 +106,12 @@ func TestV029SwapSettlement(t *testing.T) {
 		id, err := k.StoreNewProposal(ctx, proposal, token.ID, ctx.BlockTime().Add(time.Hour))
 		require.NoError(t, err)
 		k.SetVote(ctx, committee.NewVote(id, owner, committee.VOTE_TYPE_YES))
+		// Only the existing holder's vote counts before the LP receives SWP.
+		holder, err := sdk.AccAddressFromBech32("kava1qffzssyckxgrd7qm6g59r7rfjpp047kzaefatc")
+		require.NoError(t, err)
+		weight := app.bankKeeper.GetBalance(ctx, holder, token.TallyDenom).Amount
+		require.True(t, weight.IsPositive())
+		k.SetVote(ctx, committee.NewVote(id, holder, committee.VOTE_TYPE_NO))
 		plan = upgrade.Plan{Name: t.Name(), Height: header.Height + 1}
 		versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
 		versions[committee.ModuleName] = 5
@@ -114,7 +128,7 @@ func TestV029SwapSettlement(t *testing.T) {
 		_, found := k.GetVote(retry, id, owner)
 		require.True(t, found)
 		require.Equal(t, opening, mustReadSwapCustody(t, app, retry))
-		require.Equal(t, balance, app.bankKeeper.GetAllBalances(retry, owner))
+		require.Empty(t, app.bankKeeper.GetAllBalances(retry, owner))
 		require.Empty(t, retry.EventManager().Events())
 
 		app.upgradeKeeper.SetUpgradeHandler(plan.Name, handler)
@@ -134,7 +148,9 @@ func TestV029SwapSettlement(t *testing.T) {
 				var tally committee.QueryTallyResponse
 				require.NoError(t, app.appCodec.UnmarshalJSON([]byte(attr.Value), &tally))
 				require.Equal(t, id, tally.ProposalID)
-				require.Equal(t, sdk.NewDecFromInt(balance.AmountOf("swp")), tally.YesVotes)
+				require.Equal(t, sdk.ZeroDec(), tally.YesVotes)
+				require.Equal(t, sdk.NewDecFromInt(weight), tally.NoVotes)
+				require.Equal(t, tally.NoVotes, tally.CurrentVotes)
 			case settlement.EventPositionSettled:
 				require.Equal(t, 1, closed)
 				paid++
