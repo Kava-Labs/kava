@@ -3,7 +3,9 @@
 package app
 
 import (
+	"crypto/sha256"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -98,6 +100,7 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 	wantSwap := mustReadSwapCustody(t, app, before)
 	if phase == "resume" {
 		logSwapCustody(plan.Height-1, wantSwap)
+		logSwapAllocations(plan.Height-1, wantSwap)
 	}
 	wantCustody, err := readBKAVACustody(app, before)
 	require.NoError(t, err)
@@ -125,7 +128,9 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 			require.IsType(t, &committee.MemberCommittee{}, com)
 		}
 		checkVaults(ctx)
-		require.Equal(t, wantSwap, mustReadSwapCustody(t, app, ctx))
+		gotSwap := mustReadSwapCustody(t, app, ctx)
+		require.Equal(t, wantSwap, gotSwap)
+		logSwapAllocations(req.Header.Height, gotSwap)
 		require.Equal(t, wantBEP3, replayBEP3(t, app, ctx, false), "BEP3 at %d", req.Header.Height)
 		custody, err := readBKAVACustody(app, ctx)
 		require.NoError(t, err)
@@ -138,6 +143,33 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 		require.Equal(t, wantVersions, app.upgradeKeeper.GetModuleVersionMap(ctx))
 	}
 	fmt.Printf("%s handler calls %d\n", phase, calls)
+}
+
+// Hash the ordered rows so an independent calculation can check every
+// proposed return without logging individual accounts. Keep zero amounts.
+func logSwapAllocations(height int64, inv swapInventory) {
+	all := sha256.New()
+	var positions, oneZero, bothZero int
+	for _, id := range slices.Sorted(maps.Keys(inv.pools)) {
+		rows := inv.pools[id].allocations
+		pool := sha256.New()
+		out := io.MultiWriter(pool, all)
+		for _, row := range rows {
+			fmt.Fprintf(out, "%s\t%x\t%s\t%s\t%s\t%s\t%s\n",
+				row.PoolID, row.Owner.Bytes(), row.Shares,
+				row.AmountA.Denom, row.AmountA.Amount, row.AmountB.Denom, row.AmountB.Amount)
+			switch {
+			case row.AmountA.IsZero() && row.AmountB.IsZero():
+				bothZero++
+			case row.AmountA.IsZero() || row.AmountB.IsZero():
+				oneZero++
+			}
+		}
+		positions += len(rows)
+		fmt.Printf("Swap allocation height=%d pool=%s positions=%d hash=%x\n", height, id, len(rows), pool.Sum(nil))
+	}
+	fmt.Printf("Swap allocations height=%d positions=%d one_zero=%d both_zero=%d hash=%x\n",
+		height, positions, oneZero, bothZero, all.Sum(nil))
 }
 
 func logSwapCustody(height int64, inv swapInventory) {
