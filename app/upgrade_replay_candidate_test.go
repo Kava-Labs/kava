@@ -88,12 +88,17 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 		custody, err := readBKAVACustody(app, checkpoint)
 		require.NoError(t, err)
 		logBKAVACustody(r.Height, custody)
+		logSwapCustody(r.Height, mustReadSwapCustody(t, app, checkpoint))
 		replayBEP3(t, app, checkpoint.WithBlockHeader(*r.blocks[0].Block.Header.ToProto()).WithChainID(r.Chain), true)
 	}
 	before, err := app.CreateQueryContext(plan.Height-1, false)
 	require.NoError(t, err)
 	wantBEP3 := replayBEP3(t, app, before.WithBlockHeader(*r.blocks[1].Block.Header.ToProto()).WithChainID(r.Chain), true)
 	checkVaults := expectVaultsUnchanged(t, app, before)
+	wantSwap := mustReadSwapCustody(t, app, before)
+	if phase == "resume" {
+		logSwapCustody(plan.Height-1, wantSwap)
+	}
 	wantCustody, err := readBKAVACustody(app, before)
 	require.NoError(t, err)
 	wantOwners := readBKAVAOwners(t, app, before, wantCustody)
@@ -120,6 +125,7 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 			require.IsType(t, &committee.MemberCommittee{}, com)
 		}
 		checkVaults(ctx)
+		require.Equal(t, wantSwap, mustReadSwapCustody(t, app, ctx))
 		require.Equal(t, wantBEP3, replayBEP3(t, app, ctx, false), "BEP3 at %d", req.Header.Height)
 		custody, err := readBKAVACustody(app, ctx)
 		require.NoError(t, err)
@@ -132,6 +138,33 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 		require.Equal(t, wantVersions, app.upgradeKeeper.GetModuleVersionMap(ctx))
 	}
 	fmt.Printf("%s handler calls %d\n", phase, calls)
+}
+
+func logSwapCustody(height int64, inv swapInventory) {
+	var positions int
+	for _, id := range slices.Sorted(maps.Keys(inv.pools)) {
+		p := inv.pools[id]
+		positions += len(p.positions)
+		var oneZero, bothZero int
+		for _, pos := range p.positions {
+			switch len(pos.value) {
+			case 0:
+				bothZero++
+			case 1:
+				oneZero++
+			}
+		}
+		fmt.Printf("Swap pool=%s reserves=%s shares=%s positions=%d floors=%q remainder=%q one_zero=%d both_zero=%d\n",
+			id, p.Reserves(), p.TotalShares, len(p.positions), p.floored, p.Reserves().Sub(p.floored...), oneZero, bothZero)
+	}
+	for _, addr := range slices.Sorted(maps.Keys(inv.owners)) {
+		owner := inv.owners[addr]
+		if owner != (swapRecipient{}) {
+			fmt.Printf("Swap recipient=%s module=%q blocked=%t missing=%t\n", addr, owner.module, owner.blocked, owner.missing)
+		}
+	}
+	fmt.Printf("Swap custody height=%d pools=%d owners=%d positions=%d bank=%q\n",
+		height, len(inv.pools), len(inv.owners), positions, inv.bank)
 }
 
 func logBKAVACustody(height int64, inv bkavaInventory) {
