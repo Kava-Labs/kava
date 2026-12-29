@@ -86,6 +86,7 @@ func TestInternalTestnetStaking(t *testing.T) {
 		require.NotContains(t, string(state["authz"]), url)
 	}
 	for _, url := range []string{
+		"/kava.committee.v1beta1.MsgVote",
 		"/kava.liquid.v1beta1.MsgBurnDerivative",
 		"/kava.router.v1beta1.MsgWithdrawBurn",
 		"/kava.router.v1beta1.MsgWithdrawBurnUndelegate",

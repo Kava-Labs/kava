@@ -27,7 +27,7 @@ Committees work with "proposals", using the same type from the `gov` module so t
 
 Committees have members and permissions. Committees are 'elected' via traditional `gov` proposals - ie. all coin-holders vote on the creation, deletion, and updating of committees.
 
-Members of committees vote on proposals, with one vote per member and no deposits or slashing. Only a member of a committee can submit a proposal for that committee. More sophisticated voting could be added, as well as the ability for committees to edit themselves or other committees. A proposal passes when the number of votes is over the threshold for that committee. Vote thresholds are set per committee. Committee members vote yes by casting a vote and vote no by abstaining from voting and letting the proposal expire.
+Only committee members can submit proposals and vote. Each member has one vote. Committee proposals require no deposits and carry no slashing penalty. A proposal passes when the fraction of members who vote yes meets the committee's threshold.
 
 Permissions scope the allowed set of proposals a committee can enact. For example:
 

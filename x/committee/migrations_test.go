@@ -1,6 +1,7 @@
 package committee_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	"github.com/cosmos/cosmos-sdk/types/module"
+	gov "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
 	paramtypes "github.com/cosmos/cosmos-sdk/x/params/types"
 	"github.com/cosmos/cosmos-sdk/x/params/types/proposal"
 	"github.com/stretchr/testify/require"
@@ -36,14 +38,14 @@ func testRetiredParamsPermissions(t *testing.T, subspace, key string) {
 	keeper := a.GetCommitteeKeeper()
 	retired := types.AllowedParamsChange{Subspace: subspace, Key: key}
 	other := types.AllowedParamsChange{Subspace: "hard", Key: "Markets", SingleSubparamAllowedAttrs: []string{"active"}}
-	com := types.MustNewTokenCommittee(7, "test", []sdk.AccAddress{sdk.AccAddress("a committee member!!")},
+	com := types.MustNewMemberCommittee(7, "test", []sdk.AccAddress{sdk.AccAddress("a committee member!!")},
 		[]types.Permission{
 			&types.TextPermission{},
 			&types.ParamsChangePermission{AllowedParamsChanges: types.AllowedParamsChanges{
 				other, retired,
 			}},
 			&types.SoftwareUpgradePermission{},
-		}, sdk.OneDec(), time.Hour, types.TALLY_OPTION_DEADLINE, sdk.OneDec(), "hard")
+		}, sdk.OneDec(), time.Hour, types.TALLY_OPTION_DEADLINE)
 	// Old proposals can still decode, but cannot restore a retired grant.
 	change := types.MustNewCommitteeChangeProposal("Restore", "Restore the old committee", com)
 	require.ErrorIs(t, change.ValidateBasic(), types.ErrInvalidCommittee)
@@ -116,8 +118,8 @@ func testCommitteeParamMigrations(t *testing.T, from uint64) {
 		&types.SoftwareUpgradePermission{},
 	}, sdk.OneDec(), time.Hour, types.TALLY_OPTION_FIRST_PAST_THE_POST)
 	k.SetCommittee(ctx, com)
-	k.SetCommittee(ctx, types.MustNewTokenCommittee(2, "token", []sdk.AccAddress{member},
-		[]types.Permission{onlyRetired}, sdk.OneDec(), time.Hour, types.TALLY_OPTION_DEADLINE, sdk.OneDec(), "hard"))
+	k.SetCommittee(ctx, types.MustNewMemberCommittee(2, "member with retired permissions", []sdk.AccAddress{member},
+		[]types.Permission{onlyRetired}, sdk.OneDec(), time.Hour, types.TALLY_OPTION_DEADLINE))
 
 	// A passing proposal was already queued when the upgrade started.
 	enable := proposal.NewParamChange(live.Subspace, live.Key, "true")
@@ -160,12 +162,7 @@ func testCommitteeParamMigrations(t *testing.T, from uint64) {
 func assertCommitteeMigrations(t *testing.T, a app.TestApp, ctx sdk.Context, from uint64, want []types.Permission) {
 	t.Helper()
 	k := a.GetCommitteeKeeper()
-	manager := module.NewManager(committee.NewAppModule(k, a.GetAccountKeeper()))
-	cfg := module.NewConfigurator(a.AppCodec(), grpc.NewServer(), grpc.NewServer())
-	manager.RegisterServices(cfg)
-	versions, err := manager.RunMigrations(ctx, cfg, module.VersionMap{types.ModuleName: from})
-	require.NoError(t, err)
-	require.Equal(t, module.VersionMap{types.ModuleName: 5}, versions)
+	runCommitteeMigrations(t, a, ctx, from)
 
 	gs := committee.ExportGenesis(ctx, k)
 	require.NoError(t, gs.Validate())
@@ -175,4 +172,118 @@ func assertCommitteeMigrations(t *testing.T, a app.TestApp, ctx sdk.Context, fro
 	require.Empty(t, committees[1].GetPermissions())
 	require.Len(t, gs.Proposals, 1)
 	require.Len(t, gs.Votes, 1)
+}
+
+func runCommitteeMigrations(t *testing.T, a app.TestApp, ctx sdk.Context, from uint64) {
+	t.Helper()
+	k := a.GetCommitteeKeeper()
+	manager := module.NewManager(committee.NewAppModule(k, a.GetBankKeeper()))
+	cfg := module.NewConfigurator(a.AppCodec(), grpc.NewServer(), grpc.NewServer())
+	manager.RegisterServices(cfg)
+	versions, err := manager.RunMigrations(ctx, cfg, module.VersionMap{types.ModuleName: from})
+	require.NoError(t, err)
+	require.Equal(t, module.VersionMap{types.ModuleName: 6}, versions)
+}
+
+const hardDenom = "hard"
+
+func TestRetireTokenCommittees(t *testing.T) {
+	for from := uint64(1); from <= 5; from++ {
+		t.Run(fmt.Sprintf("v%d", from), func(t *testing.T) {
+			a := app.NewTestApp().InitializeFromGenesisStates()
+			ctx := a.NewContext(false, tmproto.Header{Height: 2, Time: testTime})
+			k := a.GetCommitteeKeeper()
+			bank := a.GetBankKeeper()
+			_, voters := app.GeneratePrivKeyAddressPairs(4)
+			coins := []sdk.Coins{
+				sdk.NewCoins(sdk.NewInt64Coin(hardDenom, 7), sdk.NewInt64Coin("swp", 2)),
+				sdk.NewCoins(sdk.NewInt64Coin(hardDenom, 3)),
+				sdk.NewCoins(sdk.NewInt64Coin(hardDenom, 1)),
+				sdk.NewCoins(sdk.NewInt64Coin(hardDenom, 5)),
+			}
+			for i, voter := range voters {
+				require.NoError(t, a.FundAccount(ctx, voter, coins[i]))
+			}
+			// A member committee can have a token committee's old mainnet ID.
+			member := types.MustNewMemberCommittee(3, "keep", voters[:1], []types.Permission{&types.TextPermission{}},
+				sdk.OneDec(), time.Hour, types.TALLY_OPTION_DEADLINE)
+			k.SetCommittee(ctx, member)
+			text := gov.NewTextProposal("Title", "Test proposal")
+			k.SetNextProposalID(ctx, 51)
+			k.SetProposal(ctx, types.MustNewProposal(text, 11, member.ID, testTime.Add(time.Hour)))
+			k.SetVote(ctx, types.NewVote(11, voters[0], types.VOTE_TYPE_YES))
+			kept := a.AppCodec().MustMarshal(committee.ExportGenesis(ctx, k))
+
+			// Reverse insertion order and interleave proposal IDs across committees.
+			for _, tc := range []struct {
+				id        uint64
+				denom     string
+				proposals []uint64
+			}{
+				{1000, "other", []uint64{7}},
+				{257, "swp", []uint64{1}},
+				{9, hardDenom, []uint64{50, 2}},
+				{5, "unused", nil},
+			} {
+				base := *member.BaseCommittee
+				base.ID = tc.id
+				k.SetCommittee(ctx, &types.TokenCommittee{
+					BaseCommittee: &base, Quorum: sdk.MustNewDecFromStr("0.1"), TallyDenom: tc.denom,
+				})
+				for _, id := range tc.proposals {
+					k.SetProposal(ctx, types.MustNewProposal(text, id, tc.id, testTime.Add(time.Hour)))
+				}
+			}
+			k.SetVote(ctx, types.NewVote(2, voters[0], types.VOTE_TYPE_YES))
+			k.SetVote(ctx, types.NewVote(2, voters[1], types.VOTE_TYPE_NO))
+			k.SetVote(ctx, types.NewVote(2, voters[2], types.VOTE_TYPE_ABSTAIN))
+			k.SetVote(ctx, types.NewVote(1, voters[0], types.VOTE_TYPE_YES))
+			// A raw legacy record can still be queried, but cannot accept new
+			// proposals, votes or live tally requests.
+			_, err := k.SubmitProposal(ctx, voters[0], 9, text)
+			require.ErrorIs(t, err, types.ErrUnknownCommittee)
+			require.ErrorIs(t, k.AddVote(ctx, 2, voters[0], types.VOTE_TYPE_YES), types.ErrUnknownCommittee)
+			_, found := k.GetProposalTallyResponse(ctx, 2)
+			require.False(t, found)
+
+			ctx = ctx.WithEventManager(sdk.NewEventManager())
+			runCommitteeMigrations(t, a, ctx, from)
+			require.Equal(t, kept, a.AppCodec().MustMarshal(committee.ExportGenesis(ctx, k)))
+
+			events := ctx.EventManager().Events()
+			require.Len(t, events, 4)
+			for i, want := range []struct {
+				committee, proposal        uint64
+				yes, no, current, possible int64
+			}{
+				{9, 2, 7, 3, 11, 16},
+				{9, 50, 0, 0, 0, 16},
+				{257, 1, 2, 0, 2, 2},
+				{1000, 7, 0, 0, 0, 0},
+			} {
+				tally := types.QueryTallyResponse{
+					ProposalID: want.proposal, VoteThreshold: sdk.OneDec(), Quorum: sdk.MustNewDecFromStr("0.1"),
+					YesVotes: sdk.NewDec(want.yes), NoVotes: sdk.NewDec(want.no),
+					CurrentVotes: sdk.NewDec(want.current), PossibleVotes: sdk.NewDec(want.possible),
+				}
+				require.Equal(t, sdk.NewEvent(types.EventTypeProposalClose,
+					sdk.NewAttribute(types.AttributeKeyCommitteeID, fmt.Sprint(want.committee)),
+					sdk.NewAttribute(types.AttributeKeyProposalID, fmt.Sprint(want.proposal)),
+					sdk.NewAttribute(types.AttributeKeyProposalTally, string(a.AppCodec().MustMarshalJSON(&tally))),
+					sdk.NewAttribute(types.AttributeKeyProposalOutcome, types.Failed.String()),
+				), events[i])
+			}
+			for i, voter := range voters {
+				require.Equal(t, coins[i], bank.GetAllBalances(ctx, voter))
+			}
+			require.Equal(t, sdk.NewInt64Coin(hardDenom, 16), bank.GetSupply(ctx, hardDenom))
+			require.Equal(t, sdk.NewInt64Coin("swp", 2), bank.GetSupply(ctx, "swp"))
+
+			// No token committees left, even if the migration is called again.
+			runCommitteeMigrations(t, a, ctx, 5)
+			runCommitteeMigrations(t, a, ctx, 6)
+			require.Equal(t, kept, a.AppCodec().MustMarshal(committee.ExportGenesis(ctx, k)))
+			require.Equal(t, events, ctx.EventManager().Events())
+		})
+	}
 }

@@ -1,6 +1,7 @@
 package committee
 
 import (
+	"fmt"
 	"slices"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -26,6 +27,13 @@ func (am AppModule) migrate3to4(ctx sdk.Context) error {
 
 func (am AppModule) migrate4to5(ctx sdk.Context) error {
 	return am.removeParamPermissions(ctx, bep3.ModuleName)
+}
+
+func (am AppModule) migrate5to6(ctx sdk.Context) error {
+	if err := am.keeper.RetireTokenCommittees(ctx, am.bankKeeper); err != nil {
+		return fmt.Errorf("retire token committees: %w", err)
+	}
+	return nil
 }
 
 // Change only the committees that could edit the retired parameter subspace.

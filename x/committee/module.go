@@ -22,7 +22,7 @@ import (
 )
 
 // ConsensusVersion defines the current module consensus version.
-const ConsensusVersion = 5
+const ConsensusVersion = 6
 
 var (
 	_ module.AppModule      = AppModule{}
@@ -88,16 +88,16 @@ func (AppModuleBasic) GetQueryCmd() *cobra.Command {
 type AppModule struct {
 	AppModuleBasic
 
-	keeper        keeper.Keeper
-	accountKeeper types.AccountKeeper
+	keeper     keeper.Keeper
+	bankKeeper types.BankKeeper
 }
 
 // NewAppModule creates a new AppModule object
-func NewAppModule(keeper keeper.Keeper, accountKeeper types.AccountKeeper) AppModule {
+func NewAppModule(keeper keeper.Keeper, bankKeeper types.BankKeeper) AppModule {
 	return AppModule{
 		AppModuleBasic: AppModuleBasic{},
 		keeper:         keeper,
-		accountKeeper:  accountKeeper,
+		bankKeeper:     bankKeeper,
 	}
 }
 
@@ -125,6 +125,10 @@ func (am AppModule) RegisterServices(cfg module.Configurator) {
 	const versionBeforeBEP3Removal = 4
 	if err := cfg.RegisterMigration(types.ModuleName, versionBeforeBEP3Removal, am.migrate4to5); err != nil {
 		panic(fmt.Errorf("register committee migration 4 to 5: %w", err))
+	}
+	const versionBeforeTokenCommitteeRemoval = 5
+	if err := cfg.RegisterMigration(types.ModuleName, versionBeforeTokenCommitteeRemoval, am.migrate5to6); err != nil {
+		panic(fmt.Errorf("register committee migration 5 to 6: %w", err))
 	}
 }
 

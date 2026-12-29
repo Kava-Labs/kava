@@ -20,7 +20,7 @@ type MsgSubmitProposal struct {
 - Generate new `ProposalID`
 - Create new `Proposal` with deadline equal to the time that the proposal will expire.
 
-Valid votes include 'yes', 'no', and 'abstain'.
+Only committee members can vote. A member can submit a yes vote or leave the proposal unanswered.
 
 ```go
 // MsgVote is submitted by committee members to vote on proposals.

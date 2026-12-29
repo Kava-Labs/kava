@@ -10,10 +10,18 @@ import (
 	"github.com/kava-labs/kava/x/committee/types"
 )
 
+// Only member committees can exercise permissions. GetCommittee also decodes
+// the legacy token committees needed by the migration and historical queries.
+func (k Keeper) getMemberCommittee(ctx sdk.Context, id uint64) (*types.MemberCommittee, bool) {
+	com, _ := k.GetCommittee(ctx, id)
+	member, ok := com.(*types.MemberCommittee)
+	return member, ok
+}
+
 // SubmitProposal adds a proposal to a committee so that it can be voted on.
 func (k Keeper) SubmitProposal(ctx sdk.Context, proposer sdk.AccAddress, committeeID uint64, pubProposal types.PubProposal) (uint64, error) {
 	// Limit proposals to only be submitted by committee members
-	com, found := k.GetCommittee(ctx, committeeID)
+	com, found := k.getMemberCommittee(ctx, committeeID)
 	if !found {
 		return 0, errorsmod.Wrapf(types.ErrUnknownCommittee, "%d", committeeID)
 	}
@@ -59,18 +67,16 @@ func (k Keeper) AddVote(ctx sdk.Context, proposalID uint64, voter sdk.AccAddress
 	if pr.HasExpiredBy(ctx.BlockTime()) {
 		return errorsmod.Wrapf(types.ErrProposalExpired, "%s ≥ %s", ctx.BlockTime(), pr.Deadline)
 	}
-	com, found := k.GetCommittee(ctx, pr.CommitteeID)
+	com, found := k.getMemberCommittee(ctx, pr.CommitteeID)
 	if !found {
 		return errorsmod.Wrapf(types.ErrUnknownCommittee, "%d", pr.CommitteeID)
 	}
 
-	if _, ok := com.(*types.MemberCommittee); ok {
-		if !com.HasMember(voter) {
-			return errorsmod.Wrap(sdkerrors.ErrUnauthorized, "voter must be a member of committee")
-		}
-		if voteType != types.VOTE_TYPE_YES {
-			return errorsmod.Wrap(types.ErrInvalidVoteType, "member committees only accept yes votes")
-		}
+	if !com.HasMember(voter) {
+		return errorsmod.Wrap(sdkerrors.ErrUnauthorized, "voter must be a member of committee")
+	}
+	if voteType != types.VOTE_TYPE_YES {
+		return errorsmod.Wrap(types.ErrInvalidVoteType, "member committees only accept yes votes")
 	}
 
 	// Store vote, overwriting any prior vote
@@ -123,7 +129,7 @@ func (k Keeper) ValidatePubProposal(ctx sdk.Context, pubProposal types.PubPropos
 
 func (k Keeper) ProcessProposals(ctx sdk.Context) {
 	k.IterateProposals(ctx, func(proposal types.Proposal) bool {
-		committee, found := k.GetCommittee(ctx, proposal.CommitteeID)
+		committee, found := k.getMemberCommittee(ctx, proposal.CommitteeID)
 		if !found {
 			k.CloseProposal(ctx, proposal, types.Failed)
 			return false
@@ -131,14 +137,14 @@ func (k Keeper) ProcessProposals(ctx sdk.Context) {
 
 		if !proposal.HasExpiredBy(ctx.BlockTime()) {
 			if committee.GetTallyOption() == types.TALLY_OPTION_FIRST_PAST_THE_POST {
-				passed := k.GetProposalResult(ctx, proposal.ID, committee)
+				passed := k.GetMemberCommitteeProposalResult(ctx, proposal.ID, committee)
 				if passed {
 					outcome := k.attemptEnactProposal(ctx, proposal)
 					k.CloseProposal(ctx, proposal, outcome)
 				}
 			}
 		} else {
-			passed := k.GetProposalResult(ctx, proposal.ID, committee)
+			passed := k.GetMemberCommitteeProposalResult(ctx, proposal.ID, committee)
 			outcome := types.Failed
 			if passed {
 				outcome = k.attemptEnactProposal(ctx, proposal)
@@ -149,19 +155,10 @@ func (k Keeper) ProcessProposals(ctx sdk.Context) {
 	})
 }
 
-func (k Keeper) GetProposalResult(ctx sdk.Context, proposalID uint64, committee types.Committee) bool {
-	switch com := committee.(type) {
-	case *types.MemberCommittee:
-		return k.GetMemberCommitteeProposalResult(ctx, proposalID, com)
-	case *types.TokenCommittee:
-		return k.GetTokenCommitteeProposalResult(ctx, proposalID, com)
-	default: // Should never hit default case
-		return false
-	}
-}
-
 // GetMemberCommitteeProposalResult gets the result of a member committee proposal
-func (k Keeper) GetMemberCommitteeProposalResult(ctx sdk.Context, proposalID uint64, committee types.Committee) bool {
+func (k Keeper) GetMemberCommitteeProposalResult(
+	ctx sdk.Context, proposalID uint64, committee *types.MemberCommittee,
+) bool {
 	currVotes := k.TallyMemberCommitteeVotes(ctx, proposalID)
 	possibleVotes := sdk.NewDec(int64(len(committee.GetMembers())))
 	return currVotes.GTE(committee.GetVoteThreshold().Mul(possibleVotes)) // vote threshold requirements
@@ -171,47 +168,6 @@ func (k Keeper) GetMemberCommitteeProposalResult(ctx sdk.Context, proposalID uin
 func (k Keeper) TallyMemberCommitteeVotes(ctx sdk.Context, proposalID uint64) (totalVotes sdk.Dec) {
 	votes := k.GetVotesByProposal(ctx, proposalID)
 	return sdk.NewDec(int64(len(votes)))
-}
-
-// GetTokenCommitteeProposalResult gets the result of a token committee proposal
-func (k Keeper) GetTokenCommitteeProposalResult(ctx sdk.Context, proposalID uint64, committee *types.TokenCommittee) bool {
-	yesVotes, noVotes, totalVotes, possibleVotes := k.TallyTokenCommitteeVotes(ctx, proposalID, committee.TallyDenom)
-	if totalVotes.GTE(committee.Quorum.Mul(possibleVotes)) { // quorum requirement
-		nonAbstainVotes := yesVotes.Add(noVotes)
-		if yesVotes.GTE(nonAbstainVotes.Mul(committee.VoteThreshold)) { // vote threshold requirements
-			return true
-		}
-	}
-	return false
-}
-
-// TallyTokenCommitteeVotes returns the polling status of a token committee vote. Returns yes votes,
-// total current votes, total possible votes (equal to token supply), vote threshold (yes vote ratio
-// required for proposal to pass), and quorum (votes tallied at this percentage).
-func (k Keeper) TallyTokenCommitteeVotes(ctx sdk.Context, proposalID uint64,
-	tallyDenom string,
-) (yesVotes, noVotes, totalVotes, possibleVotes sdk.Dec) {
-	votes := k.GetVotesByProposal(ctx, proposalID)
-
-	yesVotes = sdk.ZeroDec()
-	noVotes = sdk.ZeroDec()
-	totalVotes = sdk.ZeroDec()
-	for _, vote := range votes {
-		// 1 token = 1 vote
-		acc := k.accountKeeper.GetAccount(ctx, vote.Voter)
-		accNumCoins := k.bankKeeper.GetBalance(ctx, acc.GetAddress(), tallyDenom).Amount
-
-		// Add votes to counters
-		totalVotes = totalVotes.Add(sdk.NewDecFromInt(accNumCoins))
-		if vote.VoteType == types.VOTE_TYPE_YES {
-			yesVotes = yesVotes.Add(sdk.NewDecFromInt(accNumCoins))
-		} else if vote.VoteType == types.VOTE_TYPE_NO {
-			noVotes = noVotes.Add(sdk.NewDecFromInt(accNumCoins))
-		}
-	}
-
-	possibleVotesInt := k.bankKeeper.GetSupply(ctx, tallyDenom).Amount
-	return yesVotes, noVotes, totalVotes, sdk.NewDecFromInt(possibleVotesInt)
 }
 
 func (k Keeper) attemptEnactProposal(ctx sdk.Context, proposal types.Proposal) types.ProposalOutcome {
@@ -226,7 +182,7 @@ func (k Keeper) attemptEnactProposal(ctx sdk.Context, proposal types.Proposal) t
 func (k Keeper) enactProposal(ctx sdk.Context, proposal types.Proposal) error {
 	// Check committee still has permissions for the proposal
 	// Since the proposal was submitted params could have changed, invalidating the permission of the committee.
-	com, found := k.GetCommittee(ctx, proposal.CommitteeID)
+	com, found := k.getMemberCommittee(ctx, proposal.CommitteeID)
 	if !found {
 		return errorsmod.Wrapf(types.ErrUnknownCommittee, "%d", proposal.CommitteeID)
 	}
@@ -253,48 +209,36 @@ func (k Keeper) GetProposalTallyResponse(ctx sdk.Context, proposalID uint64) (*t
 	if !found {
 		return nil, found
 	}
-	committee, found := k.GetCommittee(ctx, proposal.CommitteeID)
+	committee, found := k.getMemberCommittee(ctx, proposal.CommitteeID)
 	if !found {
 		return nil, found
 	}
-	var proposalTally types.QueryTallyResponse
-	switch com := committee.(type) {
-	case *types.MemberCommittee:
-		currVotes := k.TallyMemberCommitteeVotes(ctx, proposal.ID)
-		possibleVotes := sdk.NewDec(int64(len(com.Members)))
-		proposalTally = types.QueryTallyResponse{
-			ProposalID:    proposal.ID,
-			YesVotes:      currVotes,
-			NoVotes:       sdk.ZeroDec(),
-			CurrentVotes:  currVotes,
-			PossibleVotes: possibleVotes,
-			VoteThreshold: com.VoteThreshold,
-			Quorum:        sdk.ZeroDec(),
-		}
-	case *types.TokenCommittee:
-		yesVotes, noVotes, currVotes, possibleVotes := k.TallyTokenCommitteeVotes(ctx, proposal.ID, com.TallyDenom)
-		proposalTally = types.QueryTallyResponse{
-			ProposalID:    proposal.ID,
-			YesVotes:      yesVotes,
-			NoVotes:       noVotes,
-			CurrentVotes:  currVotes,
-			PossibleVotes: possibleVotes,
-			VoteThreshold: com.VoteThreshold,
-			Quorum:        com.Quorum,
-		}
-	}
-	return &proposalTally, true
+	currVotes := k.TallyMemberCommitteeVotes(ctx, proposal.ID)
+	return &types.QueryTallyResponse{
+		ProposalID:    proposal.ID,
+		YesVotes:      currVotes,
+		NoVotes:       sdk.ZeroDec(),
+		CurrentVotes:  currVotes,
+		PossibleVotes: sdk.NewDec(int64(len(committee.Members))),
+		VoteThreshold: committee.VoteThreshold,
+		Quorum:        sdk.ZeroDec(),
+	}, true
 }
 
 // CloseProposal deletes proposals and their votes, emitting an event denoting the final status of the proposal
 func (k Keeper) CloseProposal(ctx sdk.Context, proposal types.Proposal, outcome types.ProposalOutcome) {
 	tally, _ := k.GetProposalTallyResponse(ctx, proposal.ID)
-	k.DeleteProposalAndVotes(ctx, proposal.ID)
+	k.closeProposal(ctx, proposal, outcome, tally)
+}
 
-	bz, err := k.cdc.MarshalJSON(tally)
-	if err != nil {
-		fmt.Println("error marshaling proposal tally to bytes:", tally.String())
+func (k Keeper) closeProposal(
+	ctx sdk.Context, proposal types.Proposal, outcome types.ProposalOutcome, tally *types.QueryTallyResponse,
+) {
+	var bz []byte
+	if tally != nil {
+		bz = k.cdc.MustMarshalJSON(tally)
 	}
+	k.DeleteProposalAndVotes(ctx, proposal.ID)
 
 	ctx.EventManager().EmitEvent(
 		sdk.NewEvent(

@@ -32,6 +32,21 @@ func (suite *GenesisTestSuite) SetupTest() {
 	_, suite.addresses = app.GeneratePrivKeyAddressPairs(10)
 }
 
+func (suite *GenesisTestSuite) TestMissingBaseCommittee() {
+	cdc := suite.app.AppCodec()
+	for _, com := range []types.Committee{&types.TokenCommittee{}, &types.MemberCommittee{}} {
+		suite.Run(com.GetType(), func() {
+			gs := types.NewGenesisState(1, []types.Committee{com}, nil, nil)
+			suite.Require().Error(gs.Validate())
+
+			// JSON decoding unpacks permissions before genesis validation.
+			data := []byte(`{"committees":[{"@type":"` + gs.Committees[0].TypeUrl + `"}]}`)
+			err := committee.AppModuleBasic{}.ValidateGenesis(cdc, nil, data)
+			suite.Require().ErrorContains(err, "missing base committee")
+		})
+	}
+}
+
 func (suite *GenesisTestSuite) TestInitGenesis() {
 	memberCom := types.MustNewMemberCommittee(
 		1,
@@ -41,18 +56,6 @@ func (suite *GenesisTestSuite) TestInitGenesis() {
 		testutil.D("0.667"),
 		time.Hour*24*7,
 		types.TALLY_OPTION_FIRST_PAST_THE_POST,
-	)
-
-	tokenCom := types.MustNewTokenCommittee(
-		1,
-		"This token committee is for testing.",
-		suite.addresses[:2],
-		[]types.Permission{&types.GodPermission{}},
-		testutil.D("0.667"),
-		time.Hour*24*7,
-		types.TALLY_OPTION_FIRST_PAST_THE_POST,
-		testutil.D("0.4"),
-		"hard",
 	)
 
 	// Most genesis validation tests are located in the types directory. The 'invalid' test cases are
@@ -78,14 +81,16 @@ func (suite *GenesisTestSuite) TestInitGenesis() {
 			expectPass: true,
 		},
 		{
-			name: "token committee is correctly validated",
+			name: "retired token committee is rejected",
 			genState: types.NewGenesisState(
 				1,
-				[]types.Committee{tokenCom},
+				[]types.Committee{&types.TokenCommittee{
+					BaseCommittee: memberCom.BaseCommittee, Quorum: sdk.OneDec(), TallyDenom: hardDenom,
+				}},
 				[]types.Proposal{},
 				[]types.Vote{},
 			),
-			expectPass: true,
+			expectPass: false,
 		},
 		{
 			name: "invalid: duplicate committee ID",
