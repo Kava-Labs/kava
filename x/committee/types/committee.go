@@ -174,7 +174,10 @@ func (c *BaseCommittee) SetProposalDuration(proposalDuration time.Duration) {
 func (c BaseCommittee) GetTallyOption() TallyOption { return c.TallyOption }
 
 // UnpackInterfaces implements UnpackInterfacesMessage.UnpackInterfaces
-func (c BaseCommittee) UnpackInterfaces(unpacker codectypes.AnyUnpacker) error {
+func (c *BaseCommittee) UnpackInterfaces(unpacker codectypes.AnyUnpacker) error {
+	if c == nil {
+		return fmt.Errorf("missing base committee")
+	}
 	for _, any := range c.Permissions {
 		var permission Permission
 		err := unpacker.UnpackAny(any, &permission)
@@ -186,7 +189,10 @@ func (c BaseCommittee) UnpackInterfaces(unpacker codectypes.AnyUnpacker) error {
 }
 
 // Validate validates BaseCommittee fields
-func (c BaseCommittee) Validate() error {
+func (c *BaseCommittee) Validate() error {
+	if c == nil {
+		return fmt.Errorf("missing base committee")
+	}
 	if len(c.Description) > MaxCommitteeDescriptionLength {
 		return fmt.Errorf("description length %d longer than max allowed %d", len(c.Description), MaxCommitteeDescriptionLength)
 	}

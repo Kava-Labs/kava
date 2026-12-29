@@ -32,6 +32,21 @@ func (suite *GenesisTestSuite) SetupTest() {
 	_, suite.addresses = app.GeneratePrivKeyAddressPairs(10)
 }
 
+func (suite *GenesisTestSuite) TestMissingBaseCommittee() {
+	cdc := suite.app.AppCodec()
+	for _, com := range []types.Committee{&types.TokenCommittee{}, &types.MemberCommittee{}} {
+		suite.Run(com.GetType(), func() {
+			gs := types.NewGenesisState(1, []types.Committee{com}, nil, nil)
+			suite.Require().Error(gs.Validate())
+
+			// JSON decoding unpacks permissions before genesis validation.
+			data := []byte(`{"committees":[{"@type":"` + gs.Committees[0].TypeUrl + `"}]}`)
+			err := committee.AppModuleBasic{}.ValidateGenesis(cdc, nil, data)
+			suite.Require().ErrorContains(err, "missing base committee")
+		})
+	}
+}
+
 func (suite *GenesisTestSuite) TestInitGenesis() {
 	memberCom := types.MustNewMemberCommittee(
 		1,
