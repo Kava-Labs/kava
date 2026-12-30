@@ -254,7 +254,9 @@ func TestV029SavingsSettlement(t *testing.T) {
 		header.Time = header.Time.Add(6 * time.Second)
 		result := app.BeginBlock(abci.RequestBeginBlock{Header: header, LastCommitInfo: abci.CommitInfo{Votes: votes}})
 		pools.checkEvents(t, result.Events, true)
-		saved.checkEvents(t, result.Events, true)
+		paid := saved.checkEvents(t, result.Events, true)
+		// Four Bank sends, four positions (including the zero), two vaults and one direct deposit.
+		require.Len(t, paid, 4*4+4+2+1)
 		checkSavingsOrder(t, app, result.Events, id, f.coin(6))
 		app.EndBlock(abci.RequestEndBlock{Height: header.Height})
 		app.Commit()
@@ -284,8 +286,10 @@ func TestV029SavingsSettlement(t *testing.T) {
 		alice := f.alice
 		unsave := savings.NewMsgWithdraw(alice.addr, sdk.NewCoins(f.coin(4)))
 		res := alice.tryDeliver(t, app, ctx, &unsave)
+		require.Equal(t, savings.ErrNoDepositFound.Codespace(), res.Codespace, res.Log)
 		require.Equal(t, savings.ErrNoDepositFound.ABCICode(), res.Code, res.Log)
 		res = alice.tryDeliver(t, app, ctx, earn.NewMsgWithdraw(alice.addr.String(), f.coin(10), earn.STRATEGY_TYPE_SAVINGS))
+		require.Equal(t, earn.ErrVaultRecordNotFound.Codespace(), res.Codespace, res.Log)
 		require.Equal(t, earn.ErrVaultRecordNotFound.ABCICode(), res.Code, res.Log)
 		before := app.bankKeeper.GetBalance(ctx, alice.addr, "usdx")
 		alice.deliver(t, app, ctx, earn.NewMsgWithdraw(alice.addr.String(), usdx(5_000_000), earn.STRATEGY_TYPE_HARD))
@@ -332,7 +336,8 @@ func checkSavingsOrder(t *testing.T, app *App, block []abci.Event, id uint64, we
 			require.NotEmpty(t, events)
 			require.Equal(t, committee.EventTypeProposalClose, events[0])
 		case swapsettlement.EventPoolSettled,
-			settlement.EventPositionSettled, settlement.EventVaultSettled, settlement.EventDepositSettled, repairSummaryEvent:
+			settlement.EventPositionSettled, settlement.EventVaultSettled, settlement.EventDepositSettled,
+			repairEvent, repairSummaryEvent:
 			events = append(events, ev.Type)
 		}
 	}
@@ -342,7 +347,7 @@ func checkSavingsOrder(t *testing.T, app *App, block []abci.Event, id uint64, we
 		swapsettlement.EventPoolSettled, swapsettlement.EventPoolSettled,
 		settlement.EventPositionSettled, settlement.EventPositionSettled, settlement.EventPositionSettled,
 		settlement.EventVaultSettled, settlement.EventPositionSettled, settlement.EventVaultSettled,
-		settlement.EventDepositSettled, repairSummaryEvent,
+		settlement.EventDepositSettled, repairEvent, repairSummaryEvent,
 	}, events)
 }
 

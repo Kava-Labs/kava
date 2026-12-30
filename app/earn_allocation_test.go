@@ -197,7 +197,7 @@ func TestEarnAllocationQuotes(t *testing.T) {
 			case 3:
 				now := ctx.BlockTime().Unix()
 				acc := vesting.NewContinuousVestingAccount(auth.NewBaseAccountWithAddress(owner), one, now, now+10)
-				app.accountKeeper.SetAccount(ctx, acc)
+				app.accountKeeper.SetAccount(ctx, app.accountKeeper.NewAccount(ctx, acc))
 				require.NoError(t, funds.FundAccount(ctx, owner, one.Add(sdk.NewInt64Coin(different, 5))))
 			}
 		}
