@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	committee "github.com/kava-labs/kava/x/committee/types"
+	earn "github.com/kava-labs/kava/x/earn/types"
 )
 
 // TestUpgradeReplayCandidate runs U and U+1, then U+2 in a fresh process.
@@ -37,12 +38,15 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 	var steps []expectedRepair
 	var receipts []abci.Event
 	var wantSwap swapInventory
+	var wantEarn earnInventory
 	app := openReplayApp(t, home, func(app *App) {
 		app.upgradeKeeper.SetUpgradeHandler(replayPlanName, func(
 			ctx sdk.Context, _ upgradetypes.Plan, from module.VersionMap,
 		) (module.VersionMap, error) {
 			calls++
-			require.Equal(t, wantSwap, mustReadSwapCustody(t, app, ctx.WithGasMeter(sdk.NewInfiniteGasMeter())))
+			opening := ctx.WithGasMeter(sdk.NewInfiniteGasMeter())
+			require.Equal(t, wantSwap, mustReadSwapCustody(t, app, opening))
+			require.Equal(t, wantEarn, mustReadEarnCustody(t, app, opening))
 			checkCommittees := expectMemberCommittees(t, app, ctx)
 			check := checkRepairAccounting(t, app, ctx, steps)
 			versions, err := app.runV029Upgrade(ctx, from, replayRewardFunding())
@@ -93,6 +97,7 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 		custody, err := readBKAVACustody(app, checkpoint)
 		require.NoError(t, err)
 		logBKAVACustody(r.Height, custody)
+		logEarnCustody(r.Height, mustReadEarnCustody(t, app, checkpoint))
 		logSwapCustody(r.Height, mustReadSwapCustody(t, app, checkpoint))
 		replayBEP3(t, app, checkpoint.WithBlockHeader(*r.blocks[0].Block.Header.ToProto()).WithChainID(r.Chain), true)
 	}
@@ -100,14 +105,18 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 	require.NoError(t, err)
 	before = before.WithBlockHeader(*r.blocks[1].Block.Header.ToProto()).WithChainID(r.Chain)
 	wantBEP3 := replayBEP3(t, app, before, true)
+	wantEarn = mustReadEarnCustody(t, app, before)
 	checkVaults := expectVaultsUnchanged(t, app, before)
 	wantSwap = mustReadSwapCustody(t, app, before)
 	returns := expectedSwapReturns(wantSwap)
 	checkSwap := expectSwapSettlement(t, app, before, wantSwap, returns, wantBEP3)
 	if phase == "restart" {
+		checkVaults(ctx)
+		require.Equal(t, wantEarn, mustReadEarnCustody(t, app, ctx))
 		checkSwap(ctx)
 	}
 	if phase == "resume" {
+		logEarnCustody(plan.Height-1, wantEarn)
 		logSwapCustody(plan.Height-1, wantSwap)
 		logSwapAllocations(plan.Height-1, wantSwap)
 	}
@@ -147,6 +156,7 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 			require.IsType(t, &committee.MemberCommittee{}, com)
 		}
 		checkVaults(ctx)
+		require.Equal(t, wantEarn, mustReadEarnCustody(t, app, ctx))
 		checkSwap(ctx)
 		custody, err := readBKAVACustody(app, ctx)
 		require.NoError(t, err)
@@ -213,6 +223,40 @@ func logSwapCustody(height int64, inv swapInventory) {
 	}
 	fmt.Printf("Swap custody height=%d pools=%d owners=%d positions=%d bank=%q\n",
 		height, len(inv.pools), len(inv.owners), positions, inv.bank)
+}
+
+func logEarnCustody(height int64, inv earnInventory) {
+	var modules []string
+	var blocked, missing, vesting int
+	for _, recipient := range inv.recipients {
+		if recipient.module != "" {
+			modules = append(modules, recipient.module)
+		}
+		if recipient.blocked {
+			blocked++
+		}
+		if recipient.missing {
+			missing++
+		}
+		if recipient.vesting {
+			vesting++
+		}
+	}
+	slices.Sort(modules)
+	fmt.Printf("Earn custody height=%d denoms=%d direct=%q unmatched=%q earn_bank=%q hard_stored=%q "+
+		"recipients=%d modules=%v blocked=%d missing=%d vesting=%d ownership=%X\n",
+		height, len(inv.bank), inv.direct, inv.unmatched, inv.earnBank, inv.hardSupply,
+		len(inv.recipients), modules, blocked, missing, vesting, inv.ownerDigest)
+	for _, denom := range slices.Sorted(maps.Keys(inv.vaults)) {
+		v := inv.vaults[denom]
+		fmt.Printf("Earn vault height=%d denom=%s strategy=%s shares=%s owners=%d",
+			height, denom, v.strategy, v.shares, v.owners)
+		if v.strategy == earn.STRATEGY_TYPE_SAVINGS {
+			assets := inv.saved.AmountOf(denom)
+			fmt.Printf(" assets=%s floored=%s rounding=%s", assets, v.floored, assets.Sub(v.floored))
+		}
+		fmt.Println()
+	}
 }
 
 func logBKAVACustody(height int64, inv bkavaInventory) {
