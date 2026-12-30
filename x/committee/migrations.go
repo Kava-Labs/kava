@@ -11,6 +11,7 @@ import (
 	incentive "github.com/kava-labs/kava/x/incentive/types"
 	kavadist "github.com/kava-labs/kava/x/kavadist/types"
 	savings "github.com/kava-labs/kava/x/savings/types"
+	swap "github.com/kava-labs/kava/x/swap/types"
 )
 
 func (am AppModule) migrate1to2(ctx sdk.Context) error {
@@ -34,6 +35,10 @@ func (am AppModule) migrate5to6(ctx sdk.Context) error {
 		return fmt.Errorf("retire token committees: %w", err)
 	}
 	return nil
+}
+
+func (am AppModule) migrate6to7(ctx sdk.Context) error {
+	return am.removeParamPermissions(ctx, swap.ModuleName)
 }
 
 // Change only the committees that could edit the retired parameter subspace.

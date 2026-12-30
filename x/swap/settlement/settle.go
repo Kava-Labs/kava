@@ -3,7 +3,6 @@ package settlement
 import (
 	"bytes"
 	"fmt"
-	"slices"
 	"strconv"
 
 	"github.com/cosmos/cosmos-sdk/codec"
@@ -11,6 +10,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	auth "github.com/cosmos/cosmos-sdk/x/auth/types"
 
+	v1 "github.com/kava-labs/kava/x/swap/legacy/v1"
 	"github.com/kava-labs/kava/x/swap/types"
 )
 
@@ -36,13 +36,12 @@ const (
 )
 
 type poolReturn struct {
-	pool types.PoolRecord
+	pool v1.PoolRecord
 	rows []Allocation
 }
 
 // SettlePools returns all Swap reserves and removes the corresponding pools
 // and shares atomically. The caller must close token voting before settlement.
-// Only upgrade rehearsals call this function until Swap is retired.
 func SettlePools(
 	ctx sdk.Context, key storetypes.StoreKey, cdc codec.BinaryCodec, accounts AccountKeeper, bank BankKeeper,
 ) error {
@@ -82,29 +81,29 @@ func SettlePools(
 // Read the entire v1 store before writing. Pool keys sort before share keys
 // and within the pool prefix the keys are the pool IDs in byte order.
 func planReturns(store sdk.KVStore, cdc codec.BinaryCodec, balances sdk.Coins) ([]poolReturn, error) {
-	var pools []types.PoolRecord
-	shares := make(map[string]types.ShareRecords)
+	var pools []v1.PoolRecord
+	shares := make(map[string]v1.ShareRecords)
 	it := store.Iterator(nil, nil)
 	defer it.Close()
 	for ; it.Valid(); it.Next() {
 		key := it.Key()
 		switch {
-		case bytes.HasPrefix(key, types.PoolKeyPrefix):
-			var pool types.PoolRecord
+		case bytes.HasPrefix(key, v1.PoolKeyPrefix):
+			var pool v1.PoolRecord
 			if err := cdc.Unmarshal(it.Value(), &pool); err != nil {
 				return nil, fmt.Errorf("swap pool key %X: %w", key, err)
 			}
-			if !bytes.Equal(key, slices.Concat(types.PoolKeyPrefix, types.PoolKey(pool.PoolID))) {
+			if !bytes.Equal(key, v1.PoolKey(pool.PoolID)) {
 				return nil, fmt.Errorf("swap pool key %X does not match %q", key, pool.PoolID)
 			}
 			pools = append(pools, pool)
 			shares[pool.PoolID] = nil
-		case bytes.HasPrefix(key, types.DepositorPoolSharesPrefix):
-			var s types.ShareRecord
+		case bytes.HasPrefix(key, v1.DepositorPoolSharesPrefix):
+			var s v1.ShareRecord
 			if err := cdc.Unmarshal(it.Value(), &s); err != nil {
 				return nil, fmt.Errorf("swap share key %X: %w", key, err)
 			}
-			if !bytes.Equal(key, shareKey(s.Depositor, s.PoolID)) {
+			if !bytes.Equal(key, v1.ShareKey(s.Depositor, s.PoolID)) {
 				return nil, fmt.Errorf("swap share key %X does not match owner and pool", key)
 			}
 			if _, found := shares[s.PoolID]; !found {
@@ -135,10 +134,6 @@ func planReturns(store sdk.KVStore, cdc codec.BinaryCodec, balances sdk.Coins) (
 		return nil, fmt.Errorf("unassigned swap balance %s", balances)
 	}
 	return plans, nil
-}
-
-func shareKey(owner sdk.AccAddress, id string) []byte {
-	return slices.Concat(types.DepositorPoolSharesPrefix, types.DepositorPoolSharesKey(owner, id))
 }
 
 func checkAccounts(
@@ -188,7 +183,7 @@ func (p poolReturn) apply(ctx sdk.Context, store sdk.KVStore, bank BankKeeper, s
 				return fmt.Errorf("pool %s: pay %s: %w", row.PoolID, row.Owner, err)
 			}
 		}
-		store.Delete(shareKey(row.Owner, row.PoolID))
+		store.Delete(v1.ShareKey(row.Owner, row.PoolID))
 		ctx.EventManager().EmitEvent(sdk.NewEvent(EventPositionSettled,
 			sdk.NewAttribute(types.AttributeKeyPoolID, row.PoolID),
 			sdk.NewAttribute(types.AttributeKeyOwner, row.Owner.String()),
@@ -197,7 +192,7 @@ func (p poolReturn) apply(ctx sdk.Context, store sdk.KVStore, bank BankKeeper, s
 			sdk.NewAttribute("amount_b", row.AmountB.String()),
 		))
 	}
-	store.Delete(slices.Concat(types.PoolKeyPrefix, types.PoolKey(p.pool.PoolID)))
+	store.Delete(v1.PoolKey(p.pool.PoolID))
 	ctx.EventManager().EmitEvent(sdk.NewEvent(EventPoolSettled,
 		sdk.NewAttribute(types.AttributeKeyPoolID, p.pool.PoolID),
 		sdk.NewAttribute(sdk.AttributeKeySender, sender.String()),

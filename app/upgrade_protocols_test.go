@@ -30,7 +30,6 @@ import (
 	liquid "github.com/kava-labs/kava/x/liquid/types"
 	router "github.com/kava-labs/kava/x/router/types"
 	savings "github.com/kava-labs/kava/x/savings/types"
-	swap "github.com/kava-labs/kava/x/swap/types"
 )
 
 // Each call reopens the same database with a new app.
@@ -69,7 +68,6 @@ func TestV029ProtocolFlows(t *testing.T) {
 			var header tmproto.Header
 			var votes []abci.VoteInfo
 			var initialReserve sdk.Coins
-			var beforeRestart swapInventory
 			reserve := func(app *App, ctx sdk.Context) sdk.Coins {
 				addr := app.accountKeeper.GetModuleAddress(kavadist.KavaDistMacc)
 				return app.bankKeeper.GetAllBalances(ctx, addr)
@@ -80,13 +78,14 @@ func TestV029ProtocolFlows(t *testing.T) {
 				app.Commit()
 				ctx := app.NewContext(true, header)
 				requireRetiredIncentive(t, app, ctx)
+				requireSwapRetired(t, app, ctx)
 				require.Equal(t, initialReserve, reserve(app, ctx))
 			}
 
 			key := secp256k1.GenPrivKeyFromSecret([]byte("protocol test"))
 			user := protocolUser{
 				key: key, addr: sdk.AccAddress(key.PubKey().Address()), txConfig: config.TxConfig,
-				deadline: genesis.GenesisTime.Add(time.Hour).Unix(), fee: sdk.NewInt64Coin("ukava", 100_000),
+				fee: sdk.NewInt64Coin("ukava", 100_000),
 			}
 			withApp(func(app *App) {
 				header, votes = initInternalTestnet(t, app, genesis)
@@ -98,7 +97,7 @@ func TestV029ProtocolFlows(t *testing.T) {
 				seedLiquidDelegation(t, app, ctx, val, 10_000_000)
 				user.enter(t, app, ctx)
 				checkVaults := expectVaultsUnchanged(t, app, ctx)
-				wantSwap := mustReadSwapCustody(t, app, ctx)
+				requireSwapRetired(t, app, ctx)
 				requireRetiredIncentive(t, app, ctx)
 				liquidAddr := app.accountKeeper.GetModuleAddress(liquid.ModuleAccountName)
 				liquidBefore := app.bankKeeper.GetAllBalances(ctx, liquidAddr)
@@ -129,9 +128,8 @@ func TestV029ProtocolFlows(t *testing.T) {
 				require.Equal(t, initialReserve, reserve(app, ctx))
 				requireRetiredSubspace(t, app, ctx, savings.ModuleName)
 				checkVaults(ctx)
-				require.Equal(t, wantSwap, mustReadSwapCustody(t, app, ctx))
+				requireSwapRetired(t, app, ctx)
 				user.modify(t, app, ctx)
-				beforeRestart = mustReadSwapCustody(t, app, ctx)
 				commit(app)
 			})
 
@@ -145,9 +143,8 @@ func TestV029ProtocolFlows(t *testing.T) {
 				require.True(t, found)
 				require.Equal(t, header.Height-genesis.InitialHeight, info.IndexOffset)
 				requireRetiredSubspace(t, app, ctx, savings.ModuleName)
-				require.Equal(t, beforeRestart, mustReadSwapCustody(t, app, ctx))
+				requireSwapRetired(t, app, ctx)
 				user.exit(t, app, ctx)
-				mustReadSwapCustody(t, app, ctx)
 				user.liquidate(t, app, ctx)
 				commit(app)
 			})
@@ -161,7 +158,6 @@ type protocolUser struct {
 	key       *secp256k1.PrivKey
 	txConfig  client.TxConfig
 	fee       sdk.Coin
-	deadline  int64
 }
 
 func (u protocolUser) deliver(t *testing.T, app *App, ctx sdk.Context, msgs ...sdk.Msg) {
@@ -199,7 +195,6 @@ func (u protocolUser) enter(t *testing.T, app *App, ctx sdk.Context) {
 	deposit := hard.NewMsgDeposit(u.addr, sdk.NewCoins(ukava(100_000_000)))
 	borrow := hard.NewMsgBorrow(u.addr, sdk.NewCoins(ukava(20_000_000)))
 	u.deliver(t, app, ctx, &create, &deposit, &borrow,
-		swap.NewMsgDeposit(u.addr.String(), bnb(10_000_000), usdx(10_000_000), sdk.ZeroDec(), u.deadline),
 		staking.NewMsgDelegate(u.addr, u.validator, ukava(50_000_000)))
 
 	direct := sdk.NewCoins(usdx(4_000_000))
@@ -237,8 +232,7 @@ func (u protocolUser) modify(t *testing.T, app *App, ctx sdk.Context) {
 	}
 	draw := cdp.NewMsgDrawDebt(u.addr, "bnb-a", usdx(1_000_000))
 	repay := hard.NewMsgRepay(u.addr, u.addr, sdk.NewCoins(ukava(21_000_000)))
-	u.deliver(t, app, ctx, &draw, &repay,
-		swap.NewMsgSwapExactForTokens(u.addr.String(), usdx(100_000), bnb(99_000), sdk.MustNewDecFromStr("0.01"), u.deadline))
+	u.deliver(t, app, ctx, &draw, &repay)
 	_, found := app.hardKeeper.GetBorrow(ctx, u.addr)
 	require.False(t, found)
 }
@@ -263,24 +257,19 @@ func (u protocolUser) exit(t *testing.T, app *App, ctx sdk.Context) {
 	// the module account while returning the user's full principal to unbonding.
 	liquidAddr := app.accountKeeper.GetModuleAddress(liquid.ModuleAccountName)
 	wantLiquid := u.afterRewards(t, app, ctx, liquidAddr)
-	shares, found := app.swapKeeper.GetDepositorSharesAmount(ctx, u.addr, swap.PoolID("bnb", "usdx"))
-	require.True(t, found)
 	withdraw := hard.NewMsgWithdraw(u.addr, sdk.NewCoins(ukava(110_000_000)))
 	unsave := savings.NewMsgWithdraw(u.addr, sdk.NewCoins(usdx(4_000_000)))
 	repay := cdp.NewMsgRepayDebt(u.addr, "bnb-a", usdx(22_000_000))
 	u.deliver(t, app, ctx, &withdraw, &unsave, &repay,
-		swap.NewMsgWithdraw(u.addr.String(), shares, bnb(1), usdx(1), u.deadline),
 		earn.NewMsgWithdraw(u.addr.String(), usdx(5_000_000), earn.STRATEGY_TYPE_HARD),
 		earn.NewMsgWithdraw(u.addr.String(), ukava(5_000_000), earn.STRATEGY_TYPE_SAVINGS),
 		router.NewMsgWithdrawBurnUndelegate(u.addr, u.validator, ukava(10_000_000)))
 	require.Equal(t, wantLiquid, app.bankKeeper.GetAllBalances(ctx, liquidAddr))
-	_, found = app.hardKeeper.GetDeposit(ctx, u.addr)
+	_, found := app.hardKeeper.GetDeposit(ctx, u.addr)
 	require.False(t, found)
 	_, found = app.savingsKeeper.GetDeposit(ctx, u.addr)
 	require.False(t, found)
 	_, found = app.earnKeeper.GetVaultAccountShares(ctx, u.addr)
-	require.False(t, found)
-	_, found = app.swapKeeper.GetPool(ctx, swap.PoolID("bnb", "usdx"))
 	require.False(t, found)
 	require.Equal(t, bnb(110_000_000), app.bankKeeper.GetBalance(ctx, u.addr, "bnb"))
 	require.Equal(t, usdx(100_000_000), app.bankKeeper.GetBalance(ctx, u.addr, "usdx"))

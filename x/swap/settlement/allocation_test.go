@@ -11,20 +11,20 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
 
+	v1 "github.com/kava-labs/kava/x/swap/legacy/v1"
 	"github.com/kava-labs/kava/x/swap/settlement"
-	"github.com/kava-labs/kava/x/swap/types"
 )
 
-func poolAndShares(a, b int64, weights ...int64) (types.PoolRecord, types.ShareRecords) {
+func poolAndShares(a, b int64, weights ...int64) (v1.PoolRecord, v1.ShareRecords) {
 	total := sdkmath.ZeroInt()
-	shares := make(types.ShareRecords, len(weights))
+	shares := make(v1.ShareRecords, len(weights))
 	for i, weight := range weights {
 		addr := sdk.AccAddress(bytes.Repeat([]byte{byte(i + 1)}, 20))
-		shares[i] = types.NewShareRecord(addr, "hard:usdx", sdkmath.NewInt(weight))
+		shares[i] = v1.NewShareRecord(addr, "hard:usdx", sdkmath.NewInt(weight))
 		total = total.AddRaw(weight)
 	}
 	reserves := sdk.NewCoins(sdk.NewInt64Coin("hard", a), sdk.NewInt64Coin("usdx", b))
-	return types.NewPoolRecord(reserves, total), shares
+	return v1.NewPoolRecord(reserves, total), shares
 }
 
 func TestAllocatePool(t *testing.T) {
@@ -66,24 +66,28 @@ func TestAllocatePoolInvalid(t *testing.T) {
 	oversized.BigIntMut().SetBit(oversized.BigIntMut(), sdkmath.MaxBitLen, 1)
 	for _, tc := range []struct {
 		name   string
-		change func(*types.PoolRecord, types.ShareRecords)
+		change func(*v1.PoolRecord, v1.ShareRecords)
 	}{
-		{"mismatched reserve", func(p *types.PoolRecord, _ types.ShareRecords) { p.ReservesB.Denom = "bnb" }},
-		{"missing reserve", func(p *types.PoolRecord, _ types.ShareRecords) { p.ReservesA.Amount = sdkmath.Int{} }},
-		{"oversized reserve", func(p *types.PoolRecord, _ types.ShareRecords) { p.ReservesA.Amount = oversized }},
-		{"empty reserve", func(p *types.PoolRecord, _ types.ShareRecords) { p.ReservesB.Amount = sdkmath.ZeroInt() }},
-		{"missing total", func(p *types.PoolRecord, _ types.ShareRecords) { p.TotalShares = sdkmath.Int{} }},
-		{"oversized total", func(p *types.PoolRecord, _ types.ShareRecords) { p.TotalShares = oversized }},
-		{"zero total", func(p *types.PoolRecord, _ types.ShareRecords) { p.TotalShares = sdkmath.ZeroInt() }},
-		{"short shares", func(p *types.PoolRecord, _ types.ShareRecords) { p.TotalShares = p.TotalShares.AddRaw(1) }},
-		{"excess shares", func(p *types.PoolRecord, _ types.ShareRecords) { p.TotalShares = p.TotalShares.SubRaw(1) }},
-		{"other pool", func(_ *types.PoolRecord, s types.ShareRecords) { s[1].PoolID = "bnb:usdx" }},
-		{"duplicate", func(_ *types.PoolRecord, s types.ShareRecords) { s[2].Depositor = s[0].Depositor }},
-		{"empty address", func(_ *types.PoolRecord, s types.ShareRecords) { s[1].Depositor = nil }},
-		{"long address", func(_ *types.PoolRecord, s types.ShareRecords) { s[2].Depositor = make([]byte, 256) }},
-		{"missing shares", func(_ *types.PoolRecord, s types.ShareRecords) { s[1].SharesOwned = sdkmath.Int{} }},
-		{"zero shares", func(_ *types.PoolRecord, s types.ShareRecords) { s[1].SharesOwned = sdkmath.ZeroInt() }},
-		{"negative shares", func(_ *types.PoolRecord, s types.ShareRecords) { s[1].SharesOwned = sdkmath.NewInt(-1) }},
+		{"empty pool ID", func(p *v1.PoolRecord, _ v1.ShareRecords) { p.PoolID = "" }},
+		{"reversed pool ID", func(p *v1.PoolRecord, _ v1.ShareRecords) { p.PoolID = "usdx:hard" }},
+		{"duplicate denom", func(p *v1.PoolRecord, _ v1.ShareRecords) { p.PoolID = "hard:hard" }},
+		{"invalid denom", func(p *v1.PoolRecord, _ v1.ShareRecords) { p.PoolID = "a:usdx" }},
+		{"mismatched reserve", func(p *v1.PoolRecord, _ v1.ShareRecords) { p.ReservesB.Denom = "bnb" }},
+		{"missing reserve", func(p *v1.PoolRecord, _ v1.ShareRecords) { p.ReservesA.Amount = sdkmath.Int{} }},
+		{"oversized reserve", func(p *v1.PoolRecord, _ v1.ShareRecords) { p.ReservesA.Amount = oversized }},
+		{"empty reserve", func(p *v1.PoolRecord, _ v1.ShareRecords) { p.ReservesB.Amount = sdkmath.ZeroInt() }},
+		{"missing total", func(p *v1.PoolRecord, _ v1.ShareRecords) { p.TotalShares = sdkmath.Int{} }},
+		{"oversized total", func(p *v1.PoolRecord, _ v1.ShareRecords) { p.TotalShares = oversized }},
+		{"zero total", func(p *v1.PoolRecord, _ v1.ShareRecords) { p.TotalShares = sdkmath.ZeroInt() }},
+		{"short shares", func(p *v1.PoolRecord, _ v1.ShareRecords) { p.TotalShares = p.TotalShares.AddRaw(1) }},
+		{"excess shares", func(p *v1.PoolRecord, _ v1.ShareRecords) { p.TotalShares = p.TotalShares.SubRaw(1) }},
+		{"other pool", func(_ *v1.PoolRecord, s v1.ShareRecords) { s[1].PoolID = "bnb:usdx" }},
+		{"duplicate", func(_ *v1.PoolRecord, s v1.ShareRecords) { s[2].Depositor = s[0].Depositor }},
+		{"empty address", func(_ *v1.PoolRecord, s v1.ShareRecords) { s[1].Depositor = nil }},
+		{"long address", func(_ *v1.PoolRecord, s v1.ShareRecords) { s[2].Depositor = make([]byte, 256) }},
+		{"missing shares", func(_ *v1.PoolRecord, s v1.ShareRecords) { s[1].SharesOwned = sdkmath.Int{} }},
+		{"zero shares", func(_ *v1.PoolRecord, s v1.ShareRecords) { s[1].SharesOwned = sdkmath.ZeroInt() }},
+		{"negative shares", func(_ *v1.PoolRecord, s v1.ShareRecords) { s[1].SharesOwned = sdkmath.NewInt(-1) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pool, shares := poolAndShares(7, 5, 1, 2, 3)
@@ -101,7 +105,7 @@ func TestAllocatePoolInvalid(t *testing.T) {
 
 // Compute exact quotas and award each remaining unit to the owner furthest
 // below quota. The reference input is already in ascending raw address order.
-func reference(reserve, total sdkmath.Int, shares types.ShareRecords) []sdkmath.Int {
+func reference(reserve, total sdkmath.Int, shares v1.ShareRecords) []sdkmath.Int {
 	amounts := make([]sdkmath.Int, len(shares))
 	deficits := make([]*big.Rat, len(shares))
 	left := reserve
@@ -127,7 +131,7 @@ func reference(reserve, total sdkmath.Int, shares types.ShareRecords) []sdkmath.
 	return amounts
 }
 
-func checkAllocation(t *testing.T, pool types.PoolRecord, shares types.ShareRecords, rng *rand.Rand) {
+func checkAllocation(t *testing.T, pool v1.PoolRecord, shares v1.ShareRecords, rng *rand.Rand) {
 	t.Helper()
 	wantA := reference(pool.ReservesA.Amount, pool.TotalShares, shares)
 	wantB := reference(pool.ReservesB.Amount, pool.TotalShares, shares)

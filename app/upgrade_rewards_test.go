@@ -38,6 +38,10 @@ func retiredSigningURLs() []string {
 		"/kava.bep3.v1beta1.MsgCreateAtomicSwap",
 		"/kava.bep3.v1beta1.MsgClaimAtomicSwap",
 		"/kava.bep3.v1beta1.MsgRefundAtomicSwap",
+		"/kava.swap.v1beta1.MsgDeposit",
+		"/kava.swap.v1beta1.MsgWithdraw",
+		"/kava.swap.v1beta1.MsgSwapExactForTokens",
+		"/kava.swap.v1beta1.MsgSwapForExactTokens",
 	)
 }
 

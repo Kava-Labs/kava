@@ -23,6 +23,7 @@ import (
 	incentive "github.com/kava-labs/kava/x/incentive/types"
 	kavadist "github.com/kava-labs/kava/x/kavadist/types"
 	savings "github.com/kava-labs/kava/x/savings/types"
+	swap "github.com/kava-labs/kava/x/swap/types"
 )
 
 func TestRetiredParamsPermissions(t *testing.T) {
@@ -30,6 +31,8 @@ func TestRetiredParamsPermissions(t *testing.T) {
 	t.Run("kavadist", func(t *testing.T) { testRetiredParamsPermissions(t, kavadist.ModuleName, "Active") })
 	t.Run("incentive", func(t *testing.T) { testRetiredParamsPermissions(t, incentive.ModuleName, "ClaimEnd") })
 	t.Run("savings", func(t *testing.T) { testRetiredParamsPermissions(t, savings.ModuleName, "SupportedDenoms") })
+	t.Run("swap fee", func(t *testing.T) { testRetiredParamsPermissions(t, swap.ModuleName, "SwapFee") })
+	t.Run("swap pools", func(t *testing.T) { testRetiredParamsPermissions(t, swap.ModuleName, "AllowedPools") })
 }
 
 func testRetiredParamsPermissions(t *testing.T, subspace, key string) {
@@ -78,10 +81,9 @@ func testRetiredParamsPermissions(t *testing.T, subspace, key string) {
 }
 
 func TestCommitteeParamMigrations(t *testing.T) {
-	t.Run("from v1", func(t *testing.T) { testCommitteeParamMigrations(t, 1) })
-	t.Run("from v2", func(t *testing.T) { testCommitteeParamMigrations(t, 2) })
-	t.Run("from v3", func(t *testing.T) { testCommitteeParamMigrations(t, 3) })
-	t.Run("from v4", func(t *testing.T) { testCommitteeParamMigrations(t, 4) })
+	for from := uint64(1); from < committee.ConsensusVersion; from++ {
+		t.Run(fmt.Sprintf("from v%d", from), func(t *testing.T) { testCommitteeParamMigrations(t, from) })
+	}
 }
 
 func testCommitteeParamMigrations(t *testing.T, from uint64) {
@@ -90,8 +92,13 @@ func testCommitteeParamMigrations(t *testing.T, from uint64) {
 	k := a.GetCommitteeKeeper()
 	member := sdk.AccAddress("a committee member!!")
 	retired := types.AllowedParamsChange{Subspace: savings.ModuleName, Key: "SupportedDenoms"}
-	if from >= 4 {
+	value := `["ukava"]`
+	if from == 4 {
 		retired = types.AllowedParamsChange{Subspace: bep3.ModuleName, Key: "AssetParams"}
+		value = `[]`
+	} else if from >= 5 {
+		retired = types.AllowedParamsChange{Subspace: swap.ModuleName, Key: "SwapFee"}
+		value = `"0.012300000000000000"`
 	}
 	keepEarn := types.AllowedParamsChange{Subspace: earn.ModuleName, Key: "AllowedVaults"}
 	// An independent parameter with a similar subspace name must still work.
@@ -102,6 +109,7 @@ func testCommitteeParamMigrations(t *testing.T, from uint64) {
 	other := types.AllowedParamsChange{Subspace: "hard", Key: "Markets", SingleSubparamAllowedAttrs: []string{"active"}}
 	rules := types.AllowedParamsChanges{
 		retired, other, retired, live, keepEarn, {Subspace: retired.Subspace, Key: "Unknown"},
+		{Subspace: swap.ModuleName, Key: "AllowedPools"},
 	}
 	if from < 4 {
 		rules = append(rules, types.AllowedParamsChange{Subspace: bep3.ModuleName, Key: "AssetParams"})
@@ -124,7 +132,7 @@ func testCommitteeParamMigrations(t *testing.T, from uint64) {
 	// A passing proposal was already queued when the upgrade started.
 	enable := proposal.NewParamChange(live.Subspace, live.Key, "true")
 	mixed := proposal.NewParameterChangeProposal("Update", "Update both subspaces", []proposal.ParamChange{
-		enable, proposal.NewParamChange(retired.Subspace, retired.Key, `["ukava"]`),
+		enable, proposal.NewParamChange(retired.Subspace, retired.Key, value),
 	})
 	k.SetNextProposalID(ctx, 2)
 	k.SetProposal(ctx, types.MustNewProposal(mixed, 1, com.ID, testTime.Add(time.Hour)))
@@ -162,6 +170,7 @@ func testCommitteeParamMigrations(t *testing.T, from uint64) {
 func assertCommitteeMigrations(t *testing.T, a app.TestApp, ctx sdk.Context, from uint64, want []types.Permission) {
 	t.Helper()
 	k := a.GetCommitteeKeeper()
+	before := committee.ExportGenesis(ctx, k)
 	runCommitteeMigrations(t, a, ctx, from)
 
 	gs := committee.ExportGenesis(ctx, k)
@@ -170,8 +179,9 @@ func assertCommitteeMigrations(t *testing.T, a app.TestApp, ctx sdk.Context, fro
 	require.Len(t, committees, 2)
 	require.Equal(t, want, committees[0].GetPermissions())
 	require.Empty(t, committees[1].GetPermissions())
-	require.Len(t, gs.Proposals, 1)
-	require.Len(t, gs.Votes, 1)
+	require.Equal(t, before.NextProposalID, gs.NextProposalID)
+	require.Equal(t, before.Proposals, gs.Proposals)
+	require.Equal(t, before.Votes, gs.Votes)
 }
 
 func runCommitteeMigrations(t *testing.T, a app.TestApp, ctx sdk.Context, from uint64) {
@@ -182,7 +192,7 @@ func runCommitteeMigrations(t *testing.T, a app.TestApp, ctx sdk.Context, from u
 	manager.RegisterServices(cfg)
 	versions, err := manager.RunMigrations(ctx, cfg, module.VersionMap{types.ModuleName: from})
 	require.NoError(t, err)
-	require.Equal(t, module.VersionMap{types.ModuleName: 6}, versions)
+	require.Equal(t, module.VersionMap{types.ModuleName: 7}, versions)
 }
 
 const hardDenom = "hard"

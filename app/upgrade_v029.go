@@ -11,11 +11,16 @@ import (
 
 	bep3v2 "github.com/kava-labs/kava/x/bep3/migrations/v2"
 	bep3 "github.com/kava-labs/kava/x/bep3/types"
+	"github.com/kava-labs/kava/x/committee"
+	committeetypes "github.com/kava-labs/kava/x/committee/types"
 	earn "github.com/kava-labs/kava/x/earn/types"
 	incentive "github.com/kava-labs/kava/x/incentive/types"
 	liquid "github.com/kava-labs/kava/x/liquid/types"
 	router "github.com/kava-labs/kava/x/router/types"
 	savings "github.com/kava-labs/kava/x/savings/types"
+	swapv2 "github.com/kava-labs/kava/x/swap/migrations/v2"
+	"github.com/kava-labs/kava/x/swap/settlement"
+	swap "github.com/kava-labs/kava/x/swap/types"
 )
 
 // runV029Upgrade is shared by the rehearsal and the eventual release handler.
@@ -43,6 +48,27 @@ func (app *App) migrateV029(ctx sdk.Context, from module.VersionMap) (module.Ver
 		ctx.KVStore(app.keys[paramtypes.StoreKey]), app.accountKeeper); err != nil {
 		return nil, fmt.Errorf("verify BEP3 upgrade state: %w", err)
 	}
+	// The SDK initializes a missing module from genesis and skips migrations
+	// for a newer version. Either would bypass Committee permission cleanup.
+	if v := from[committeetypes.ModuleName]; v == 0 || v > committee.ConsensusVersion {
+		return nil, fmt.Errorf("unexpected Committee consensus version %d", v)
+	}
+	key := app.keys[swap.StoreKey]
+	if err := swapv2.CheckVersion(ctx, from[swap.ModuleName], ctx.KVStore(key),
+		ctx.KVStore(app.keys[paramtypes.StoreKey]), app.accountKeeper, app.bankKeeper); err != nil {
+		return nil, fmt.Errorf("verify Swap upgrade state: %w", err)
+	}
+	if from[swap.ModuleName] == 1 {
+		// Final token votes use opening balances. The registered Committee
+		// migration will find no token committees left to close.
+		if err := app.committeeKeeper.RetireTokenCommittees(ctx, app.bankKeeper); err != nil {
+			return nil, fmt.Errorf("retire token committees: %w", err)
+		}
+		if err := settlement.SettlePools(ctx, key, app.appCodec, app.accountKeeper, app.bankKeeper); err != nil {
+			return nil, fmt.Errorf("settle Swap: %w", err)
+		}
+	}
+
 	versions, err := app.mm.RunMigrations(ctx, app.configurator, from)
 	if err != nil {
 		return nil, fmt.Errorf("run v0.29 module migrations: %w", err)
@@ -61,6 +87,10 @@ func (app *App) migrateV029(ctx sdk.Context, from module.VersionMap) (module.Ver
 		sdk.MsgTypeURL(&bep3.MsgCreateAtomicSwap{}),
 		sdk.MsgTypeURL(&bep3.MsgClaimAtomicSwap{}),
 		sdk.MsgTypeURL(&bep3.MsgRefundAtomicSwap{}),
+		sdk.MsgTypeURL(&swap.MsgDeposit{}),
+		sdk.MsgTypeURL(&swap.MsgWithdraw{}),
+		sdk.MsgTypeURL(&swap.MsgSwapExactForTokens{}),
+		sdk.MsgTypeURL(&swap.MsgSwapForExactTokens{}),
 	)
 	params.EIP712AllowedMsgs = slices.DeleteFunc(params.EIP712AllowedMsgs, func(msg evmtypes.EIP712AllowedMsg) bool {
 		return slices.Contains(retired, msg.MsgTypeUrl)

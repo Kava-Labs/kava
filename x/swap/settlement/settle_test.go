@@ -16,34 +16,35 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kava-labs/kava/app"
-	"github.com/kava-labs/kava/x/swap/keeper"
+	v1 "github.com/kava-labs/kava/x/swap/legacy/v1"
 	"github.com/kava-labs/kava/x/swap/settlement"
+	"github.com/kava-labs/kava/x/swap/testutil"
 	"github.com/kava-labs/kava/x/swap/types"
 )
 
 // Two pools in reverse order. The first owner holds shares in both pools.
 // HARD/USDX has a tie, a one-sided payment and an entirely zero return.
-func setupSettlement(t *testing.T) (app.TestApp, sdk.Context, types.ShareRecords) {
+func setupSettlement(t *testing.T) (app.TestApp, sdk.Context, v1.PoolRecord, v1.ShareRecords) {
 	t.Helper()
 	a := app.NewTestApp().InitializeFromGenesisStates()
 	ctx := a.NewContext(false, tmproto.Header{Height: 2, Time: time.Unix(100, 0)})
-	k := a.GetSwapKeeper()
+	records := testutil.Records{Key: a.GetKVStoreKey(types.StoreKey), Codec: a.AppCodec()}
 	p, shares := poolAndShares(1, 2, 1, 1, 1)
-	k.SetPool(ctx, p)
+	records.SetPool(ctx, p)
 	for _, s := range slices.Backward(shares) {
 		require.NoError(t, a.FundAccount(ctx, s.Depositor, sdk.NewCoins(sdk.NewInt64Coin("hard", 5))))
-		k.SetDepositorShares(ctx, s)
+		records.SetShare(ctx, s)
 	}
-	q := types.NewPoolRecord(sdk.NewCoins(sdk.NewInt64Coin("bnb", 9), sdk.NewInt64Coin("usdx", 4)), sdk.NewInt(7))
-	k.SetPool(ctx, q)
-	k.SetDepositorShares(ctx, types.NewShareRecord(shares[0].Depositor, q.PoolID, q.TotalShares))
+	q := v1.NewPoolRecord(sdk.NewCoins(sdk.NewInt64Coin("bnb", 9), sdk.NewInt64Coin("usdx", 4)), sdk.NewInt(7))
+	records.SetPool(ctx, q)
+	records.SetShare(ctx, v1.NewShareRecord(shares[0].Depositor, q.PoolID, q.TotalShares))
 	require.NoError(t, a.FundModuleAccount(ctx, types.ModuleAccountName, p.Reserves().Add(q.Reserves()...)))
-	return a, ctx.WithEventManager(sdk.NewEventManager()), shares
+	return a, ctx.WithEventManager(sdk.NewEventManager()), p, shares
 }
 
 func TestSettlePools(t *testing.T) {
-	a, ctx, shares := setupSettlement(t)
-	ak, bk, k := a.GetAccountKeeper(), a.GetBankKeeper(), a.GetSwapKeeper()
+	a, ctx, _, shares := setupSettlement(t)
+	ak, bk := a.GetAccountKeeper(), a.GetBankKeeper()
 	first := shares[0].Depositor
 	original := sdk.NewCoins(sdk.NewInt64Coin("hard", 5))
 	base := ak.GetAccount(ctx, first).(*auth.BaseAccount)
@@ -51,7 +52,6 @@ func TestSettlePools(t *testing.T) {
 		vesting.Periods{{Length: 3600, Amount: original}})
 	ak.SetAccount(ctx, locked)
 	sender := ak.GetModuleAddress(types.ModuleAccountName)
-	params := k.GetParams(ctx)
 	settle := func() error {
 		return settlement.SettlePools(ctx, a.GetKVStoreKey(types.StoreKey), a.AppCodec(), ak, bk)
 	}
@@ -62,11 +62,7 @@ func TestSettlePools(t *testing.T) {
 	require.Equal(t, "5hard,1usdx", bk.GetAllBalances(ctx, shares[1].Depositor).String())
 	require.Equal(t, original, bk.GetAllBalances(ctx, shares[2].Depositor))
 	require.Empty(t, bk.GetAllBalances(ctx, sender))
-	require.Empty(t, k.GetAllPools(ctx))
-	require.Empty(t, k.GetAllDepositorShares(ctx))
-	require.Equal(t, params, k.GetParams(ctx))
-	msg, broken := keeper.AllInvariants(k)(ctx)
-	require.False(t, broken, msg)
+	require.Empty(t, snapshot(t, a, ctx)[types.StoreKey])
 
 	// Include transfers in the sequence to pair each one with its receipt.
 	var events sdk.Events
@@ -154,9 +150,10 @@ func (b *testBank) SendCoinsFromModuleToAccount(ctx sdk.Context, from string, to
 }
 
 func TestSettlePoolsRollback(t *testing.T) {
-	a, parent, shares := setupSettlement(t)
-	k, ak := a.GetSwapKeeper(), a.GetAccountKeeper()
+	a, parent, pool, shares := setupSettlement(t)
+	ak := a.GetAccountKeeper()
 	key := a.GetKVStoreKey(types.StoreKey)
+	records := testutil.Records{Key: key, Codec: a.AppCodec()}
 	zero := shares[2]
 	community := ak.GetModuleAccount(parent, "community").GetAddress()
 	require.False(t, a.GetBankKeeper().BlockedAddr(community))
@@ -175,36 +172,35 @@ func TestSettlePoolsRollback(t *testing.T) {
 			ctx.KVStore(key).Set([]byte{3}, []byte{1})
 		}},
 		{"bad pool", "swap pool key", 0, func(ctx sdk.Context, _ *testBank) {
-			misplaced(ctx, types.PoolKeyPrefix, []byte{0xff})
+			misplaced(ctx, v1.PoolKeyPrefix, []byte{0xff})
 		}},
 		{"bad share", "swap share key", 0, func(ctx sdk.Context, _ *testBank) {
-			misplaced(ctx, types.DepositorPoolSharesPrefix, []byte{0xff})
+			misplaced(ctx, v1.DepositorPoolSharesPrefix, []byte{0xff})
 		}},
 		{"pool key mismatch", "does not match", 0, func(ctx sdk.Context, _ *testBank) {
-			p, _ := k.GetPool(ctx, zero.PoolID)
-			misplaced(ctx, types.PoolKeyPrefix, a.AppCodec().MustMarshal(&p))
+			misplaced(ctx, v1.PoolKeyPrefix, a.AppCodec().MustMarshal(&pool))
 		}},
 		{"share key mismatch", "does not match", 0, func(ctx sdk.Context, _ *testBank) {
-			misplaced(ctx, types.DepositorPoolSharesPrefix, a.AppCodec().MustMarshal(&zero))
+			misplaced(ctx, v1.DepositorPoolSharesPrefix, a.AppCodec().MustMarshal(&zero))
 		}},
 		{"orphan share", "missing swap pool", 0, func(ctx sdk.Context, _ *testBank) {
-			k.DeletePool(ctx, zero.PoolID)
+			ctx.KVStore(key).Delete(v1.PoolKey(zero.PoolID))
 		}},
 		{"missing shares", "unaccounted", 0, func(ctx sdk.Context, _ *testBank) {
-			k.DeleteDepositorShares(ctx, zero.Depositor, zero.PoolID)
+			ctx.KVStore(key).Delete(v1.ShareKey(zero.Depositor, zero.PoolID))
 		}},
 		{"excess shares", "invalid shares", 0, func(ctx sdk.Context, _ *testBank) {
-			k.SetDepositorShares(ctx, types.NewShareRecord(zero.Depositor, zero.PoolID, sdk.NewInt(2)))
+			records.SetShare(ctx, v1.NewShareRecord(zero.Depositor, zero.PoolID, sdk.NewInt(2)))
 		}},
 		{"insufficient funds", "insufficient", 0, func(ctx sdk.Context, _ *testBank) {
-			p, _ := k.GetPool(ctx, zero.PoolID)
+			p := pool
 			p.ReservesA = p.ReservesA.AddAmount(sdk.OneInt())
-			k.SetPool(ctx, p)
+			records.SetPool(ctx, p)
 		}},
 		{"surplus funds", "unassigned", 0, func(ctx sdk.Context, _ *testBank) {
-			p, _ := k.GetPool(ctx, zero.PoolID)
+			p := pool
 			p.ReservesB = p.ReservesB.SubAmount(sdk.OneInt())
-			k.SetPool(ctx, p)
+			records.SetPool(ctx, p)
 		}},
 		{"missing swap account", "swap module account", 0, func(ctx sdk.Context, _ *testBank) {
 			ak.RemoveAccount(ctx, ak.GetModuleAccount(ctx, types.ModuleAccountName))
@@ -220,15 +216,15 @@ func TestSettlePoolsRollback(t *testing.T) {
 		}},
 		{"blocked zero owner", "blocked owner", 0, func(_ sdk.Context, b *testBank) { b.blocked = zero.Depositor }},
 		{"unblocked module", "module owner", 0, func(ctx sdk.Context, _ *testBank) {
-			k.DeleteDepositorShares(ctx, zero.Depositor, zero.PoolID)
-			k.SetDepositorShares(ctx, types.NewShareRecord(community, zero.PoolID, zero.SharesOwned))
+			ctx.KVStore(key).Delete(v1.ShareKey(zero.Depositor, zero.PoolID))
+			records.SetShare(ctx, v1.NewShareRecord(community, zero.PoolID, zero.SharesOwned))
 		}},
 		{"third send fails", "injected send failure", 3, func(_ sdk.Context, b *testBank) {
 			b.afterThird = func(sdk.Context) error { return errors.New("injected send failure") }
 		}},
 		{"record remains", "remains after settlement", 3, func(_ sdk.Context, b *testBank) {
 			b.afterThird = func(ctx sdk.Context) error {
-				misplaced(ctx, types.PoolKeyPrefix, []byte{1})
+				misplaced(ctx, v1.PoolKeyPrefix, []byte{1})
 				return nil
 			}
 		}},

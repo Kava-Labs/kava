@@ -15,8 +15,9 @@ import (
 	auth "github.com/cosmos/cosmos-sdk/x/auth/types"
 	"github.com/stretchr/testify/require"
 
-	swapkeeper "github.com/kava-labs/kava/x/swap/keeper"
+	v1 "github.com/kava-labs/kava/x/swap/legacy/v1"
 	"github.com/kava-labs/kava/x/swap/settlement"
+	"github.com/kava-labs/kava/x/swap/testutil"
 	swap "github.com/kava-labs/kava/x/swap/types"
 )
 
@@ -27,7 +28,7 @@ type swapInventory struct {
 }
 
 type swapPoolCustody struct {
-	swap.PoolRecord
+	v1.PoolRecord
 	positions   map[string]swapPosition
 	owned       sdkmath.Int
 	floored     sdk.Coins
@@ -35,7 +36,7 @@ type swapPoolCustody struct {
 }
 
 type swapPosition struct {
-	record swap.ShareRecord
+	record v1.ShareRecord
 	value  sdk.Coins
 }
 
@@ -72,25 +73,22 @@ func readSwapCustody(app *App, ctx sdk.Context) (swapInventory, error) {
 			return inv, fmt.Errorf("pool %s: owners hold %s of %s shares", id, p.owned, p.TotalShares)
 		}
 	}
-	if msg, broken := swapkeeper.AllInvariants(app.swapKeeper)(ctx); broken {
-		return inv, fmt.Errorf("swap: %s", msg)
-	}
 	return inv, nil
 }
 
 // Check the keys as well as the values. A misplaced record can balance in
 // aggregate while being unreachable by the keeper's point lookups.
 func (inv swapInventory) readPools(app *App, store sdk.KVStore) error {
-	pools := prefix.NewStore(store, swap.PoolKeyPrefix)
+	pools := prefix.NewStore(store, v1.PoolKeyPrefix)
 	it := pools.Iterator(nil, nil)
 	defer it.Close()
 	unassigned := inv.bank
 	for ; it.Valid(); it.Next() {
-		var p swap.PoolRecord
+		var p v1.PoolRecord
 		if err := app.appCodec.Unmarshal(it.Value(), &p); err != nil {
 			return fmt.Errorf("pool %q: %w", it.Key(), err)
 		}
-		if !bytes.Equal(it.Key(), swap.PoolKey(p.PoolID)) {
+		if !bytes.Equal(it.Key(), []byte(p.PoolID)) {
 			return fmt.Errorf("pool key %q does not match %q", it.Key(), p.PoolID)
 		}
 		if p.TotalShares.IsNil() || p.ReservesA.Amount.IsNil() || p.ReservesB.Amount.IsNil() {
@@ -117,15 +115,15 @@ func (inv swapInventory) readPools(app *App, store sdk.KVStore) error {
 }
 
 func (inv swapInventory) readPositions(app *App, ctx sdk.Context, store sdk.KVStore) error {
-	shares := prefix.NewStore(store, swap.DepositorPoolSharesPrefix)
+	shares := prefix.NewStore(store, v1.DepositorPoolSharesPrefix)
 	it := shares.Iterator(nil, nil)
 	defer it.Close()
 	for ; it.Valid(); it.Next() {
-		var s swap.ShareRecord
+		var s v1.ShareRecord
 		if err := app.appCodec.Unmarshal(it.Value(), &s); err != nil {
 			return fmt.Errorf("share %x: %w", it.Key(), err)
 		}
-		if !bytes.Equal(it.Key(), swap.DepositorPoolSharesKey(s.Depositor, s.PoolID)) {
+		if !bytes.Equal(it.Key(), slices.Concat([]byte(s.Depositor), []byte("|"+s.PoolID))) {
 			return fmt.Errorf("share key %x does not match depositor and pool %s", it.Key(), s.PoolID)
 		}
 		if s.SharesOwned.IsNil() {
@@ -153,11 +151,14 @@ func (inv swapInventory) readPositions(app *App, ctx sdk.Context, store sdk.KVSt
 			}
 			inv.owners[owner] = r
 		}
-		pool, err := swap.NewDenominatedPoolWithExistingShares(p.Reserves(), p.TotalShares)
-		if err != nil {
-			return fmt.Errorf("pool %s: %w", p.PoolID, err)
+		// Reconstruct the old floor quote independently of the largest
+		// remainder allocation, including products wider than sdk.Int.
+		var value sdk.Coins
+		for _, reserve := range p.Reserves() {
+			product := new(big.Int).Mul(reserve.Amount.BigInt(), s.SharesOwned.BigInt())
+			amount := sdkmath.NewIntFromBigInt(product.Quo(product, p.TotalShares.BigInt()))
+			value = value.Add(sdk.NewCoin(reserve.Denom, amount))
 		}
-		value := pool.ShareValue(s.SharesOwned)
 		p.positions[owner] = swapPosition{record: s, value: value}
 		p.owned = p.owned.Add(s.SharesOwned)
 		p.floored = p.floored.Add(value...)
@@ -176,11 +177,11 @@ func mustReadSwapCustody(t *testing.T, app *App, ctx sdk.Context) swapInventory 
 	return inv
 }
 
-// Compare the proposed returns to the ordinary opening quotes. Include every
+// Compare the returns to the floor of each opening quota. Include every
 // owner, even if neither side would produce a Bank transfer.
 func checkSwapAllocation(t *testing.T, p *swapPoolCustody) []settlement.Allocation {
 	t.Helper()
-	shares := make(swap.ShareRecords, 0, len(p.positions))
+	shares := make(v1.ShareRecords, 0, len(p.positions))
 	for _, pos := range p.positions {
 		shares = append(shares, pos.record)
 	}
@@ -216,8 +217,7 @@ func checkSwapAllocation(t *testing.T, p *swapPoolCustody) []settlement.Allocati
 func TestSwapCustody(t *testing.T) {
 	a := NewTestApp().InitializeFromGenesisStates()
 	ctx := a.NewContext(false, tmproto.Header{Height: 2})
-	k := a.swapKeeper
-	a.accountKeeper.GetModuleAccount(ctx, swap.ModuleAccountName)
+	records := testutil.Records{Key: a.keys[swap.StoreKey], Codec: a.appCodec}
 	empty := mustReadSwapCustody(t, &a.App, ctx)
 	require.Empty(t, empty.pools)
 	require.Empty(t, empty.owners)
@@ -231,18 +231,17 @@ func TestSwapCustody(t *testing.T) {
 	}
 	hard := func(n int64) sdk.Coin { return sdk.NewInt64Coin("hard", n) }
 	// Two small positions have positive HARD but less than one unit of USDX.
-	p := swap.NewPoolRecord(sdk.NewCoins(hard(124_320), usdx(13)), sdk.NewInt(1_000))
-	q := swap.NewPoolRecord(sdk.NewCoins(bnb(8), usdx(12)), sdk.NewInt(7))
-	k.SetPool(ctx, p)
-	k.SetPool(ctx, q)
-	k.SetDepositorShares(ctx, swap.NewShareRecord(alice, p.PoolID, sdk.NewInt(31)))
-	k.SetDepositorShares(ctx, swap.NewShareRecord(bob, p.PoolID, sdk.NewInt(10)))
-	k.SetDepositorShares(ctx, swap.NewShareRecord(carol, p.PoolID, sdk.NewInt(959)))
-	k.SetDepositorShares(ctx, swap.NewShareRecord(bob, q.PoolID, q.TotalShares))
+	p := v1.NewPoolRecord(sdk.NewCoins(hard(124_320), usdx(13)), sdk.NewInt(1_000))
+	q := v1.NewPoolRecord(sdk.NewCoins(bnb(8), usdx(12)), sdk.NewInt(7))
+	records.SetPool(ctx, p)
+	records.SetPool(ctx, q)
+	records.SetShare(ctx, v1.NewShareRecord(alice, p.PoolID, sdk.NewInt(31)))
+	records.SetShare(ctx, v1.NewShareRecord(bob, p.PoolID, sdk.NewInt(10)))
+	records.SetShare(ctx, v1.NewShareRecord(carol, p.PoolID, sdk.NewInt(959)))
+	records.SetShare(ctx, v1.NewShareRecord(bob, q.PoolID, q.TotalShares))
 	bank := sdk.NewCoins(bnb(8), hard(124_320), usdx(25))
 	require.NoError(t, a.FundModuleAccount(ctx, swap.ModuleAccountName, bank))
 
-	pools, shares := k.GetAllPools(ctx), k.GetAllDepositorShares(ctx)
 	events := slices.Clone(ctx.EventManager().Events())
 	inv := mustReadSwapCustody(t, &a.App, ctx)
 	require.Equal(t, bank, inv.bank)
@@ -262,30 +261,19 @@ func TestSwapCustody(t *testing.T) {
 	require.Equal(t, usdx(0), first.allocations[1].AmountB)
 	require.Equal(t, usdx(12), inv.pools[q.PoolID].allocations[0].AmountB)
 	require.Equal(t, inv, mustReadSwapCustody(t, &a.App, ctx))
-	require.Equal(t, pools, k.GetAllPools(ctx))
-	require.Equal(t, shares, k.GetAllDepositorShares(ctx))
 	require.Equal(t, bank, a.bankKeeper.GetAllBalances(ctx, a.accountKeeper.GetModuleAddress(swap.ModuleAccountName)))
 	require.Equal(t, events, ctx.EventManager().Events())
 
 	// An ownership change must be visible even if both pool totals and
 	// the set of owners stay unchanged.
 	other, _ := ctx.CacheContext()
-	k.SetDepositorShares(other, swap.NewShareRecord(alice, p.PoolID, sdk.NewInt(10)))
-	k.SetDepositorShares(other, swap.NewShareRecord(bob, p.PoolID, sdk.NewInt(31)))
+	records.SetShare(other, v1.NewShareRecord(alice, p.PoolID, sdk.NewInt(10)))
+	records.SetShare(other, v1.NewShareRecord(bob, p.PoolID, sdk.NewInt(31)))
 	changed := mustReadSwapCustody(t, &a.App, other)
 	require.NotEqual(t, inv, changed)
 	require.NotEqual(t, first.allocations, changed.pools[p.PoolID].allocations)
 	require.Equal(t, inv.pools[q.PoolID].allocations, changed.pools[q.PoolID].allocations)
 
-	// After the large exit, neither remaining owner can withdraw independently.
-	require.NoError(t, k.Withdraw(ctx, carol, sdk.NewInt(959), hard(1), usdx(1)))
-	for _, owner := range []sdk.AccAddress{alice, bob} {
-		owned := first.positions[owner.String()].record.SharesOwned
-		require.ErrorIs(t, k.Withdraw(ctx, owner, owned, hard(1), usdx(1)), swap.ErrInsufficientLiquidity)
-	}
-	after := mustReadSwapCustody(t, &a.App, ctx)
-	require.Equal(t, sdk.NewCoins(hard(5098), usdx(1)), after.pools[p.PoolID].Reserves())
-	require.Len(t, after.pools[p.PoolID].positions, 2)
 }
 
 func TestSwapCustodyRecipients(t *testing.T) {
@@ -296,13 +284,14 @@ func TestSwapCustodyRecipients(t *testing.T) {
 	absent := sdk.AccAddress(bytes.Repeat([]byte{42}, 20))
 	// Each product of a large reserve and a large share count exceeds 256 bits.
 	n := sdkmath.NewIntWithDecimal(1, 50)
-	p := swap.NewPoolRecord(sdk.NewCoins(sdk.NewCoin("bnb", n), sdk.NewCoin("usdx", n)), n.MulRaw(2).AddRaw(1))
+	p := v1.NewPoolRecord(sdk.NewCoins(sdk.NewCoin("bnb", n), sdk.NewCoin("usdx", n)), n.MulRaw(2).AddRaw(1))
 	require.NoError(t, a.FundModuleAccount(ctx, swap.ModuleAccountName, p.Reserves()))
-	a.swapKeeper.SetPool(ctx, p)
+	records := testutil.Records{Key: a.keys[swap.StoreKey], Codec: a.appCodec}
+	records.SetPool(ctx, p)
 	for _, owner := range []sdk.AccAddress{allowed, blocked} {
-		a.swapKeeper.SetDepositorShares(ctx, swap.NewShareRecord(owner, p.PoolID, n))
+		records.SetShare(ctx, v1.NewShareRecord(owner, p.PoolID, n))
 	}
-	a.swapKeeper.SetDepositorShares(ctx, swap.NewShareRecord(absent, p.PoolID, sdk.OneInt()))
+	records.SetShare(ctx, v1.NewShareRecord(absent, p.PoolID, sdk.OneInt()))
 	inv := mustReadSwapCustody(t, &a.App, ctx)
 	require.Equal(t, swapRecipient{module: "community"}, inv.owners[allowed.String()])
 	require.Equal(t, swapRecipient{module: "hard", blocked: true}, inv.owners[blocked.String()])
@@ -317,12 +306,12 @@ func TestSwapCustodyRecipients(t *testing.T) {
 func TestSwapCustodyRejectsInconsistentState(t *testing.T) {
 	a := NewTestApp().InitializeFromGenesisStates()
 	ctx := a.NewContext(false, tmproto.Header{Height: 2})
-	k := a.swapKeeper
+	records := testutil.Records{Key: a.keys[swap.StoreKey], Codec: a.appCodec}
 	owner := sdk.AccAddress(bytes.Repeat([]byte{1}, 20))
-	p := swap.NewPoolRecord(sdk.NewCoins(bnb(7), usdx(13)), sdk.NewInt(10))
-	s := swap.NewShareRecord(owner, p.PoolID, p.TotalShares)
-	k.SetPool(ctx, p)
-	k.SetDepositorShares(ctx, s)
+	p := v1.NewPoolRecord(sdk.NewCoins(bnb(7), usdx(13)), sdk.NewInt(10))
+	s := v1.NewShareRecord(owner, p.PoolID, p.TotalShares)
+	records.SetPool(ctx, p)
+	records.SetShare(ctx, s)
 	require.NoError(t, a.FundModuleAccount(ctx, swap.ModuleAccountName, p.Reserves()))
 	for _, tc := range []struct {
 		name, want string
@@ -342,32 +331,32 @@ func TestSwapCustodyRejectsInconsistentState(t *testing.T) {
 			require.NoError(t, a.FundModuleAccount(c, swap.ModuleAccountName, sdk.NewCoins(ukava(1))))
 		}},
 		{"missing shares", "owners hold 0 of 10", func(_ *testing.T, c sdk.Context) {
-			k.DeleteDepositorShares(c, owner, p.PoolID)
+			c.KVStore(records.Key).Delete(v1.ShareKey(owner, p.PoolID))
 		}},
 		{"too many shares", "owner shares exceed total", func(_ *testing.T, c sdk.Context) {
-			k.SetDepositorShares(c, swap.NewShareRecord(owner, p.PoolID, sdk.NewInt(11)))
+			records.SetShare(c, v1.NewShareRecord(owner, p.PoolID, sdk.NewInt(11)))
 		}},
 		{"orphan", "shares for missing pool", func(_ *testing.T, c sdk.Context) {
-			k.SetDepositorShares(c, swap.NewShareRecord(owner, "bnb:ukava", sdk.OneInt()))
+			records.SetShare(c, v1.NewShareRecord(owner, "bnb:ukava", sdk.OneInt()))
 		}},
 		{"zero shares", "invalid total shares", func(_ *testing.T, c sdk.Context) {
-			k.SetDepositorShares_Raw(c, swap.NewShareRecord(owner, p.PoolID, sdk.ZeroInt()))
+			records.SetShare(c, v1.NewShareRecord(owner, p.PoolID, sdk.ZeroInt()))
 		}},
 		{"wrong reserve", "does not match reserves", func(_ *testing.T, c sdk.Context) {
 			bad := p
 			bad.ReservesB = ukava(13)
-			k.SetPool_Raw(c, bad)
+			records.SetPool(c, bad)
 		}},
 		{"malformed pool", `pool "bnb:usdx"`, func(_ *testing.T, c sdk.Context) {
-			store := prefix.NewStore(c.KVStore(a.keys[swap.StoreKey]), swap.PoolKeyPrefix)
-			store.Set(swap.PoolKey(p.PoolID), []byte{0xff})
+			store := prefix.NewStore(c.KVStore(a.keys[swap.StoreKey]), v1.PoolKeyPrefix)
+			store.Set([]byte(p.PoolID), []byte{0xff})
 		}},
 		{"misplaced pool", "pool key", func(_ *testing.T, c sdk.Context) {
-			store := prefix.NewStore(c.KVStore(a.keys[swap.StoreKey]), swap.PoolKeyPrefix)
+			store := prefix.NewStore(c.KVStore(a.keys[swap.StoreKey]), v1.PoolKeyPrefix)
 			store.Set([]byte("wrong"), a.appCodec.MustMarshal(&p))
 		}},
 		{"misplaced shares", "share key", func(_ *testing.T, c sdk.Context) {
-			store := prefix.NewStore(c.KVStore(a.keys[swap.StoreKey]), swap.DepositorPoolSharesPrefix)
+			store := prefix.NewStore(c.KVStore(a.keys[swap.StoreKey]), v1.DepositorPoolSharesPrefix)
 			store.Set([]byte("wrong"), a.appCodec.MustMarshal(&s))
 		}},
 	} {

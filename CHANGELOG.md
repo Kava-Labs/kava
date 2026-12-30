@@ -42,6 +42,7 @@ Ref: https://keepachangelog.com/en/1.0.0/
 
 ### State Machine Breaking Changes
 
+- (swap) Retire Kava Swap and return both reserves of each pool to its recorded liquidity providers at the upgrade. Allocate each asset by share, distribute remaining base units by largest remainder and break ties by ascending address bytes. Emit `swap_position_settled` and `swap_pool_settled` events.
 - (cometbft) Upgrade to v0.37.18-kava.3. Validators must switch together at the v0.29 upgrade because older binaries can reject blocks proposed with the corrected timestamp.
 - (committee) Retire token-weighted committees and close their outstanding proposals as failed. Keep member voting, KAVA governance and all token balances unchanged.
 - (bep3) Retire atomic swaps after verifying there are no outstanding claims, refunds or transfers in progress. Remove swap state, mint and burn permissions, Committee parameter rules and automatic deputy mempool access. Preserve all balances, Issuance and EVM conversions.
@@ -51,6 +52,7 @@ Ref: https://keepachangelog.com/en/1.0.0/
 
 ### Client Breaking
 
+- (swap) Remove Kava Swap trading, deposits, withdrawals, queries and CLI commands. Use `{}` for Swap in new genesis files. Historical transactions and responses remain decodable. Returned assets appear in Bank balances.
 - (bep3) Remove swap execution, queries, CLI commands and the `swaps_expired` block event. Use `{}` for BEP3 in new genesis files. Historical swap transactions and responses remain decodable.
 - (liquid) Both burn commands require whole bKAVA base units. `kava tx liquid burn` now rejects fractional base units instead of truncating them.
 - (incentive) Remove claim transactions, queries and CLI commands. Use `{}` for Incentive in new genesis files. Historical transaction messages remain decodable.

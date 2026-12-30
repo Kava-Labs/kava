@@ -1,4 +1,5 @@
-package types
+// Package v1 reads Swap consensus version 1 records for settlement.
+package v1
 
 import (
 	"errors"
@@ -7,7 +8,18 @@ import (
 
 	sdkmath "cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/gogoproto/proto"
 )
+
+type (
+	AllowedPools []AllowedPool
+	PoolRecords  []PoolRecord
+	ShareRecords []ShareRecord
+)
+
+// The original parameter messages used custom stringers.
+func (p *Params) String() string      { return proto.CompactTextString(p) }
+func (p *AllowedPool) String() string { return proto.CompactTextString(p) }
 
 // PoolIDSep represents the separator used in pool ids to separate two denominations
 const PoolIDSep = ":"
@@ -41,20 +53,6 @@ func NewPoolRecord(reserves sdk.Coins, totalShares sdkmath.Int) PoolRecord {
 		ReservesA:   reserves[0],
 		ReservesB:   reserves[1],
 		TotalShares: totalShares,
-	}
-}
-
-// NewPoolRecordFromPool takes a pointer to a denominated pool and returns a
-// pool record for storage in state.
-func NewPoolRecordFromPool(pool *DenominatedPool) PoolRecord {
-	reserves := pool.Reserves()
-	poolID := PoolIDFromCoins(reserves)
-
-	return PoolRecord{
-		PoolID:      poolID,
-		ReservesA:   reserves[0],
-		ReservesB:   reserves[1],
-		TotalShares: pool.TotalShares(),
 	}
 }
 
@@ -95,28 +93,6 @@ func (p PoolRecord) Reserves() sdk.Coins {
 	return sdk.NewCoins(p.ReservesA, p.ReservesB)
 }
 
-// PoolRecords is a slice of PoolRecord
-type PoolRecords []PoolRecord
-
-// Validate performs basic validation checks on all records in the slice
-func (prs PoolRecords) Validate() error {
-	seenPoolIDs := make(map[string]bool)
-
-	for _, p := range prs {
-		if err := p.Validate(); err != nil {
-			return err
-		}
-
-		if seenPoolIDs[p.PoolID] {
-			return fmt.Errorf("duplicate poolID '%s'", p.PoolID)
-		}
-
-		seenPoolIDs[p.PoolID] = true
-	}
-
-	return nil
-}
-
 // NewShareRecord takes a depositor, poolID, and shares and returns
 // a new share record for storage in state.
 func NewShareRecord(depositor sdk.AccAddress, poolID string, sharesOwned sdkmath.Int) ShareRecord {
@@ -147,33 +123,6 @@ func (sr ShareRecord) Validate() error {
 
 	if !sr.SharesOwned.IsPositive() {
 		return fmt.Errorf("depositor '%s' and pool '%s' has invalid total shares: %s", sr.Depositor, sr.PoolID, sr.SharesOwned.String())
-	}
-
-	return nil
-}
-
-// ShareRecords is a slice of ShareRecord
-type ShareRecords []ShareRecord
-
-// Validate performs basic validation checks on all records in the slice
-func (srs ShareRecords) Validate() error {
-	seenDepositors := make(map[string]map[string]bool)
-
-	for _, sr := range srs {
-		if err := sr.Validate(); err != nil {
-			return err
-		}
-
-		if seenPools, found := seenDepositors[sr.Depositor.String()]; found {
-			if seenPools[sr.PoolID] {
-				return fmt.Errorf("duplicate depositor '%s' and poolID '%s'", sr.Depositor, sr.PoolID)
-			}
-			seenPools[sr.PoolID] = true
-		} else {
-			seenPools := make(map[string]bool)
-			seenPools[sr.PoolID] = true
-			seenDepositors[sr.Depositor.String()] = seenPools
-		}
 	}
 
 	return nil
