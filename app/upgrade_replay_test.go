@@ -16,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/Kava-Labs/opendb"
 	dbm "github.com/cometbft/cometbft-db"
@@ -226,6 +227,9 @@ func commitReplayBlock(t *testing.T, app *App, home string, b *cmt.Block, s *sta
 	eventBytes := (&abci.ResponseEndBlock{Events: end.Events}).Size()
 	fmt.Printf("end_events height=%d count=%d bytes=%d hash=%x\n",
 		b.Height, len(end.Events), eventBytes, sha256.Sum256(raw))
+	encoded, err := end.Marshal()
+	require.NoError(t, err)
+	fmt.Printf("end_response height=%d bytes=%d sha256=%x\n", b.Height, len(encoded), sha256.Sum256(encoded))
 	updates, err := cmt.PB2TM.ValidatorUpdates(end.ValidatorUpdates)
 	require.NoError(t, err)
 	s.LastValidators, s.Validators = s.Validators, s.NextValidators
@@ -235,7 +239,9 @@ func commitReplayBlock(t *testing.T, app *App, home string, b *cmt.Block, s *sta
 	require.NoError(t, s.ConsensusParams.ValidateBasic())
 	s.Version.Consensus.App = s.ConsensusParams.Version.App
 	s.LastBlockID, s.LastBlockHeight = replayBlockID(t, b), b.Height
+	start := time.Now()
 	s.AppHash = app.Commit().Data
+	fmt.Printf("commit_time height=%d duration_us=%d\n", b.Height, time.Since(start).Microseconds())
 	info := replayInfo(t, app)
 	require.Equal(t, b.Height, info.LastBlockHeight)
 	require.Equal(t, s.AppHash, info.LastBlockAppHash)

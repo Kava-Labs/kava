@@ -11,6 +11,8 @@ import (
 	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
+	auth "github.com/cosmos/cosmos-sdk/x/auth/types"
+	vesting "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	legacygov "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
 	params "github.com/cosmos/cosmos-sdk/x/params/types"
 	upgrade "github.com/cosmos/cosmos-sdk/x/upgrade/types"
@@ -81,8 +83,8 @@ func savingsUpgradeHandler(app *App, retained sdk.Coins, funding liquidRewardFun
 	}
 }
 
-// Alice has an existing wallet balance, a direct Savings deposit and
-// a single share record containing both strategies. The second validator's
+// Alice receives ukava from Swap, direct Savings and Earn. She also holds
+// locked ukava, bKAVA and a HARD claim. The second validator's
 // bKAVA belongs to no active vault and must stay in Savings under Earn.
 func TestV029SavingsSettlement(t *testing.T) {
 	genesis := internalTestnetGenesis(t)
@@ -95,6 +97,10 @@ func TestV029SavingsSettlement(t *testing.T) {
 	var retained sdk.Coins
 	var lent hard.Deposit
 	var funding liquidRewardFunding
+	var pools swapReturns
+	var saved savingsReturns
+	var checkWallets func(*App, sdk.Context) (int, []byte)
+	locked := sdk.NewCoins(ukava(1_000_000))
 	check := func(app *App, ctx sdk.Context) {
 		t.Helper()
 		require.Equal(t, plan.Height, app.upgradeKeeper.GetDoneHeight(ctx, plan.Name))
@@ -102,6 +108,12 @@ func TestV029SavingsSettlement(t *testing.T) {
 		requireRetiredSubspace(t, app, ctx, savings.ModuleName)
 		checkRepairInvariants(t, app, ctx)
 		checkSavingsInvariants(t, app, ctx)
+		rows, _ := checkWallets(app, ctx)
+		require.Equal(t, 7, rows)
+		require.Equal(t, locked, app.bankKeeper.LockedCoins(ctx, f.alice.addr))
+		// 1 KAVA previously spendable, 5,000 from Swap, 0.1 direct and 0.2 via Earn.
+		require.Equal(t, ukava(5_001_300_000), app.bankKeeper.SpendableCoin(ctx, f.alice.addr, "ukava"))
+		f.checkVotingPower(t, app, ctx, 20)
 		require.Equal(t, f.coin(20), app.bankKeeper.GetBalance(ctx, f.alice.addr, f.denom))
 		require.Equal(t, f.coin(5), app.bankKeeper.GetBalance(ctx, f.bob, f.denom))
 		require.Equal(t, f.coin(25), app.bankKeeper.GetSupply(ctx, f.denom))
@@ -117,9 +129,9 @@ func TestV029SavingsSettlement(t *testing.T) {
 		require.True(t, found)
 		require.Equal(t, lent, stored)
 		queries := savingskeeper.NewQueryServerImpl(app.savingsKeeper)
-		saved, err := queries.Deposits(sdk.WrapSDKContext(ctx), &savings.QueryDepositsRequest{})
+		deposits, err := queries.Deposits(sdk.WrapSDKContext(ctx), &savings.QueryDepositsRequest{})
 		require.NoError(t, err)
-		require.Equal(t, savings.Deposits{savings.NewDeposit(lent.Depositor, retained)}, saved.Deposits)
+		require.Equal(t, savings.Deposits{savings.NewDeposit(lent.Depositor, retained)}, deposits.Deposits)
 		supply, err := queries.TotalSupply(sdk.WrapSDKContext(ctx), &savings.QueryTotalSupplyRequest{})
 		require.NoError(t, err)
 		require.Equal(t, sdk.NewCoins(sdk.NewInt64Coin("bkava", 1_000_000)), supply.Result)
@@ -144,22 +156,45 @@ func TestV029SavingsSettlement(t *testing.T) {
 		retained = sdk.NewCoins(sdk.NewInt64Coin(app.liquidKeeper.GetLiquidStakingTokenDenom(other.GetOperator()), 1_000_000))
 		require.NoError(t, funds.FundModuleAccount(ctx, savings.ModuleName, retained))
 		addr := app.accountKeeper.GetModuleAddress(earn.ModuleName)
-		app.savingsKeeper.SetDeposit(ctx, savings.NewDeposit(addr, retained.Add(f.coin(15))))
+		require.NoError(t, funds.FundModuleAccount(ctx, savings.ModuleName, sdk.NewCoins(ukava(300_000))))
+		app.savingsKeeper.SetDeposit(ctx, savings.NewDeposit(f.alice.addr, sdk.NewCoins(f.coin(4), ukava(100_000))))
+		app.savingsKeeper.SetDeposit(ctx, savings.NewDeposit(addr, retained.Add(f.coin(15), ukava(200_000))))
+		kavaVault := earn.NewVaultRecord("ukava", sdk.NewDec(200_000))
+		app.earnKeeper.SetVaultRecord(ctx, kavaVault)
 		coins := sdk.NewCoins(usdx(5_000_000))
 		require.NoError(t, funds.FundModuleAccount(ctx, earn.ModuleName, coins))
 		require.NoError(t, app.hardKeeper.Deposit(ctx, addr, coins))
 		lent, ok = app.hardKeeper.GetDeposit(ctx, addr)
 		require.True(t, ok)
-		v := earn.NewVaultRecord("usdx", sdk.NewDec(5_000_000))
-		app.earnKeeper.SetVaultRecord(ctx, v)
+		usdxVault := earn.NewVaultRecord("usdx", sdk.NewDec(5_000_000))
+		app.earnKeeper.SetVaultRecord(ctx, usdxVault)
 		r, ok := app.earnKeeper.GetVaultShareRecord(ctx, f.alice.addr)
 		require.True(t, ok)
-		r.Shares = r.Shares.Add(v.TotalShares)
+		r.Shares = r.Shares.Add(kavaVault.TotalShares, usdxVault.TotalShares)
 		app.earnKeeper.SetVaultShareRecord(ctx, r)
 
 		lp, err := sdk.AccAddressFromBech32("kava173w2zz287s36ewnnkf4mjansnthnnsz7rtrxqc")
 		require.NoError(t, err)
-		restoreSwapPools(t, app, ctx, lp)
+		restoreSwapPools(t, app, ctx, lp, f.alice.addr)
+		acc := app.accountKeeper.GetAccount(ctx, f.alice.addr)
+		holder := auth.NewBaseAccount(f.alice.addr, acc.GetPubKey(), acc.GetAccountNumber(), acc.GetSequence())
+		periods := vesting.Periods{{Length: 3600, Amount: locked}}
+		app.accountKeeper.SetAccount(ctx, vesting.NewPeriodicVestingAccount(holder, locked, ctx.BlockTime().Unix(), periods))
+
+		// A tiny share earns a zero receipt without a Bank transfer.
+		setShares := func(owner sdk.AccAddress, shares sdk.Dec) {
+			s := earn.NewVaultShares(earn.NewVaultShare(f.denom, shares))
+			app.earnKeeper.SetVaultShareRecord(ctx, earn.NewVaultShareRecord(owner, s))
+		}
+		setShares(f.bob, sdk.NewDec(4_000_000).Sub(sdk.SmallestDec()))
+		setShares(lp, sdk.SmallestDec())
+		pools = expectedSwapReturns(mustReadSwapCustody(t, app, ctx))
+		saved = expectedSavingsReturns(app, ctx, mustReadEarnCustody(t, app, ctx))
+		require.Contains(t, saved.wallets, string(lp))
+		require.Empty(t, saved.wallets[string(lp)])
+		require.Equal(t, 4, saved.sends)
+		checkWallets = expectWalletReturns(t, app, ctx, pools, saved)
+
 		base := *app.committeeKeeper.GetCommittees(ctx)[0].(*committee.MemberCommittee).BaseCommittee
 		base.ID, base.TallyOption = 40, committee.TALLY_OPTION_DEADLINE
 		token := &committee.TokenCommittee{
@@ -192,7 +227,7 @@ func TestV029SavingsSettlement(t *testing.T) {
 		require.Empty(t, retry.EventManager().Events())
 		require.Equal(t, opening, mustReadSwapCustody(t, app, retry))
 		vaultsUnchanged(retry)
-		require.Equal(t, f.coin(6), app.bankKeeper.GetBalance(retry, f.alice.addr, f.denom))
+		require.Equal(t, app.bankKeeper.GetAllBalances(ctx, f.alice.addr), app.bankKeeper.GetAllBalances(retry, f.alice.addr))
 		require.Empty(t, app.bankKeeper.GetAllBalances(retry, lp))
 		require.Len(t, app.committeeKeeper.GetProposalsByCommittee(retry, token.ID), 1)
 		_, ok = app.committeeKeeper.GetVote(retry, id, f.alice.addr)
@@ -218,7 +253,8 @@ func TestV029SavingsSettlement(t *testing.T) {
 		header.Height++
 		header.Time = header.Time.Add(6 * time.Second)
 		result := app.BeginBlock(abci.RequestBeginBlock{Header: header, LastCommitInfo: abci.CommitInfo{Votes: votes}})
-		expectedSwapReturns(opening).checkEvents(t, result.Events, true)
+		pools.checkEvents(t, result.Events, true)
+		saved.checkEvents(t, result.Events, true)
 		checkSavingsOrder(t, app, result.Events, id, f.coin(6))
 		app.EndBlock(abci.RequestEndBlock{Height: header.Height})
 		app.Commit()
@@ -229,7 +265,12 @@ func TestV029SavingsSettlement(t *testing.T) {
 		handler := savingsUpgradeHandler(app, retained, funding)
 		app.upgradeKeeper.SetUpgradeHandler(plan.Name, handler)
 		check(app, app.NewContext(true, header))
-		ctx := nextProtocolBlock(t, app, &header, votes)
+		header.Height++
+		header.Time = header.Time.Add(6 * time.Second)
+		result := app.BeginBlock(abci.RequestBeginBlock{Header: header, LastCommitInfo: abci.CommitInfo{Votes: votes}})
+		pools.checkEvents(t, result.Events, false)
+		saved.checkEvents(t, result.Events, false)
+		ctx := app.NewContext(false, header)
 		check(app, ctx)
 		repeat, _ := ctx.CacheContext()
 		versions := app.upgradeKeeper.GetModuleVersionMap(repeat)
@@ -246,8 +287,9 @@ func TestV029SavingsSettlement(t *testing.T) {
 		require.Equal(t, savings.ErrNoDepositFound.ABCICode(), res.Code, res.Log)
 		res = alice.tryDeliver(t, app, ctx, earn.NewMsgWithdraw(alice.addr.String(), f.coin(10), earn.STRATEGY_TYPE_SAVINGS))
 		require.Equal(t, earn.ErrVaultRecordNotFound.ABCICode(), res.Code, res.Log)
+		before := app.bankKeeper.GetBalance(ctx, alice.addr, "usdx")
 		alice.deliver(t, app, ctx, earn.NewMsgWithdraw(alice.addr.String(), usdx(5_000_000), earn.STRATEGY_TYPE_HARD))
-		require.Equal(t, usdx(5_000_000), app.bankKeeper.GetBalance(ctx, alice.addr, "usdx"))
+		require.Equal(t, before.Add(usdx(5_000_000)), app.bankKeeper.GetBalance(ctx, alice.addr, "usdx"))
 		require.Equal(t, f.coin(20), app.bankKeeper.GetBalance(ctx, alice.addr, f.denom))
 		checkSavingsInvariants(t, app, ctx)
 		app.EndBlock(abci.RequestEndBlock{Height: header.Height})
@@ -298,8 +340,9 @@ func checkSavingsOrder(t *testing.T, app *App, block []abci.Event, id uint64, we
 		committee.EventTypeProposalClose,
 		swapsettlement.EventPoolSettled, swapsettlement.EventPoolSettled,
 		swapsettlement.EventPoolSettled, swapsettlement.EventPoolSettled,
-		settlement.EventPositionSettled, settlement.EventPositionSettled,
-		settlement.EventVaultSettled, settlement.EventDepositSettled, repairSummaryEvent,
+		settlement.EventPositionSettled, settlement.EventPositionSettled, settlement.EventPositionSettled,
+		settlement.EventVaultSettled, settlement.EventPositionSettled, settlement.EventVaultSettled,
+		settlement.EventDepositSettled, repairSummaryEvent,
 	}, events)
 }
 

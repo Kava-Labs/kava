@@ -41,9 +41,9 @@ func requireSwapRetired(t *testing.T, app *App, ctx sdk.Context) {
 	require.Empty(t, app.bankKeeper.GetAllBalances(ctx, addr))
 }
 
-// Fresh genesis credits the old reserves to the only LP. Recreate v1 in
-// the test database so the same assets must reach that account via the upgrade.
-func restoreSwapPools(t *testing.T, app *App, ctx sdk.Context, owner sdk.AccAddress) sdk.Coins {
+// Return the old reserves from the genesis recipient to Swap. The v1
+// share records determine who receives them at the upgrade.
+func restoreSwapPools(t *testing.T, app *App, ctx sdk.Context, source, owner sdk.AccAddress) sdk.Coins {
 	t.Helper()
 	records := testutil.Records{Key: app.keys[swap.StoreKey], Codec: app.appCodec}
 	var reserves sdk.Coins
@@ -62,8 +62,8 @@ func restoreSwapPools(t *testing.T, app *App, ctx sdk.Context, owner sdk.AccAddr
 		records.SetShare(ctx, v1.NewShareRecord(owner, pool.PoolID, pool.TotalShares))
 		reserves = reserves.Add(coins...)
 	}
-	require.Equal(t, reserves, app.bankKeeper.GetAllBalances(ctx, owner))
-	require.NoError(t, app.bankKeeper.SendCoinsFromAccountToModule(ctx, owner, swap.ModuleName, reserves))
+	require.Equal(t, reserves, app.bankKeeper.GetAllBalances(ctx, source))
+	require.NoError(t, app.bankKeeper.SendCoinsFromAccountToModule(ctx, source, swap.ModuleName, reserves))
 	// Pool ownership comes from the records, even if governance has since
 	// removed the pairs from the list of allowed pools.
 	store := ctx.KVStore(app.keys[params.StoreKey])
@@ -98,7 +98,7 @@ func TestV029SwapSettlement(t *testing.T) {
 		var err error
 		owner, err = sdk.AccAddressFromBech32("kava173w2zz287s36ewnnkf4mjansnthnnsz7rtrxqc")
 		require.NoError(t, err)
-		want = restoreSwapPools(t, app, ctx, owner)
+		want = restoreSwapPools(t, app, ctx, owner, owner)
 		versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
 		versions[swap.ModuleName], versions[committee.ModuleName] = 1, 5
 		app.upgradeKeeper.SetModuleVersionMap(ctx, versions)
@@ -284,32 +284,8 @@ func expectedSwapReturns(opening swapInventory) swapReturns {
 	return swapReturns{wallets: wallets, events: sdk.MarkEventsToIndex(events, nil), positions: positions, sends: sends}
 }
 
-// Check the actual indexed BeginBlock sequence. No additional sends or
-// receipts are allowed after the last pool, including after a restart.
 func (r swapReturns) checkEvents(t *testing.T, events []abci.Event, upgrading bool) []abci.Event {
 	t.Helper()
-	sender := auth.NewModuleAddress(swap.ModuleName).String()
-	fromSwap := func(e abci.Event) bool {
-		switch e.Type {
-		case settlement.EventPositionSettled, settlement.EventPoolSettled:
-			return true
-		case bank.EventTypeCoinSpent:
-			spender, found := sdk.Event(e).GetAttribute(bank.AttributeKeySpender)
-			return found && spender.Value == sender
-		}
-		return false
-	}
-	start := slices.IndexFunc(events, fromSwap)
-	if !upgrading || len(r.events) == 0 {
-		require.Equal(t, -1, start, "unexpected Swap event")
-		return nil
-	}
-	require.GreaterOrEqual(t, start, 0, "missing Swap settlement")
-	end := start + len(r.events)
-	require.LessOrEqual(t, end, len(events))
-	for i, want := range r.events {
-		require.Equal(t, want, events[start+i], "Swap event %d", i)
-	}
-	require.False(t, slices.ContainsFunc(events[end:], fromSwap), "extra Swap settlement")
-	return events[start:end]
+	return checkSettlementEvents(t, events, upgrading, swap.ModuleName, r.events,
+		settlement.EventPositionSettled, settlement.EventPoolSettled)
 }
