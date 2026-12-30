@@ -47,6 +47,7 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 			opening := ctx.WithGasMeter(sdk.NewInfiniteGasMeter())
 			require.Equal(t, wantSwap, mustReadSwapCustody(t, app, opening))
 			require.Equal(t, wantEarn, mustReadEarnCustody(t, app, opening))
+			checkSavingsTrial(t, app, ctx, from, wantEarn)
 			checkCommittees := expectMemberCommittees(t, app, ctx)
 			check := checkRepairAccounting(t, app, ctx, steps)
 			versions, err := app.runV029Upgrade(ctx, from, replayRewardFunding())

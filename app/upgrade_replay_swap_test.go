@@ -9,7 +9,6 @@ import (
 	"slices"
 	"testing"
 
-	sdkmath "cosmossdk.io/math"
 	abci "github.com/cometbft/cometbft/abci/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
@@ -38,7 +37,7 @@ func expectSwapSettlement(
 	}
 	sender := app.accountKeeper.GetModuleAddress(swap.ModuleName)
 	require.Empty(t, app.bankKeeper.GetAllBalances(ref, sender))
-	checkSwapConversions(t, app, before, ref, sender, returns.wallets)
+	checkConversionReturns(t, app, before, ref, sender, returns.wallets, legacyBEP3Denoms)
 	for i, denom := range legacyBEP3Denoms {
 		c := readBEP3Conversion(t, app, ref, denom)
 		require.Equal(t, want.conversions[i].bep3Backing, c.bep3Backing)
@@ -96,36 +95,4 @@ func checkSwapBalances(
 		}
 	}
 	return receipts, h.Sum(nil)
-}
-
-// The four conversion pairs keep their backing and contract storage. The
-// native holder index must reflect only the exact Swap transfers.
-func checkSwapConversions(
-	t *testing.T, app *App, before, after sdk.Context, sender sdk.AccAddress, returns map[string]sdk.Coins,
-) {
-	t.Helper()
-	for _, denom := range legacyBEP3Denoms {
-		backing := readBEP3Backing(t, app, before, denom)
-		require.Equal(t, backing, readBEP3Backing(t, app, after, denom), denom)
-		want := make(map[string]sdkmath.Int)
-		visitBEP3Balances(t, app, before, backing.bank, func(address string, balance sdk.Coin) {
-			_, seen := want[address]
-			require.False(t, seen, "duplicate %s holder %s", denom, address)
-			want[address] = balance.Amount
-		})
-		delete(want, sender.String())
-		for address, coins := range returns {
-			if change := coins.AmountOf(denom); change.IsPositive() {
-				if current, found := want[address]; found {
-					change = change.Add(current)
-				}
-				want[address] = change
-			}
-		}
-		visitBEP3Balances(t, app, after, backing.bank, func(address string, balance sdk.Coin) {
-			require.Equal(t, want[address], balance.Amount, "%s at %s", denom, address)
-			delete(want, address)
-		})
-		require.Empty(t, want, denom)
-	}
 }

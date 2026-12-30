@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"testing"
 
+	sdkmath "cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/query"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
@@ -98,6 +99,45 @@ func visitBEP3Balances(t *testing.T, app *App, ctx sdk.Context, supply sdk.Coin,
 		}
 	}
 	require.Equal(t, supply.Amount, total, supply.Denom)
+}
+
+// Check conversion backing, contract storage and every native holder.
+// Savings can keep part of a denomination after returning direct deposits.
+func checkConversionReturns(
+	t *testing.T, app *App, before, after sdk.Context, sender sdk.AccAddress,
+	returns map[string]sdk.Coins, denoms []string,
+) {
+	t.Helper()
+	for _, denom := range denoms {
+		backing := readBEP3Backing(t, app, before, denom)
+		require.Equal(t, backing, readBEP3Backing(t, app, after, denom), denom)
+		want := make(map[string]sdkmath.Int)
+		visitBEP3Balances(t, app, before, backing.bank, func(address string, balance sdk.Coin) {
+			_, seen := want[address]
+			require.False(t, seen, "duplicate %s holder %s", denom, address)
+			want[address] = balance.Amount
+		})
+		source := sender.String()
+		for address, coins := range returns {
+			if change := coins.AmountOf(denom); change.IsPositive() {
+				balance, ok := want[source]
+				require.True(t, ok && balance.GTE(change), "insufficient %s at %s", denom, source)
+				want[source] = balance.Sub(change)
+				if current, found := want[address]; found {
+					change = change.Add(current)
+				}
+				want[address] = change
+			}
+		}
+		if left, ok := want[source]; ok && left.IsZero() {
+			delete(want, source)
+		}
+		visitBEP3Balances(t, app, after, backing.bank, func(address string, balance sdk.Coin) {
+			require.Equal(t, want[address], balance.Amount, "%s at %s", denom, address)
+			delete(want, address)
+		})
+		require.Empty(t, want, denom)
+	}
 }
 
 func TestBEP3ConversionsWithoutSwapAssets(t *testing.T) {
