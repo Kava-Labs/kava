@@ -12,7 +12,7 @@ import (
 
 	app "github.com/kava-labs/kava/app"
 	v015swap "github.com/kava-labs/kava/x/swap/legacy/v0_15"
-	v016swap "github.com/kava-labs/kava/x/swap/types"
+	v016swap "github.com/kava-labs/kava/x/swap/legacy/v1"
 )
 
 type migrateTestSuite struct {

@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	committee "github.com/kava-labs/kava/x/committee/types"
+	hard "github.com/kava-labs/kava/x/hard/types"
 	kavadist "github.com/kava-labs/kava/x/kavadist/types"
 )
 
@@ -53,16 +54,16 @@ func TestV029CommitteeRetirement(t *testing.T) {
 		app.upgradeKeeper.SetModuleVersionMap(ctx, versions)
 		calls := registerRehearsalUpgrade(app, plan.Name)
 
-		// Give the voter a majority of SWP. This fee change would have passed
-		// under the old rules, alongside the live member proposal.
+		// Give the voter a majority of SWP. A change to a live parameter
+		// would have passed under the old rules, alongside the member proposal.
 		balance := app.bankKeeper.GetSupply(ctx, "swp").AddAmount(sdk.OneInt())
 		require.NoError(t, TestApp{App: *app}.FundAccount(ctx, member, sdk.NewCoins(balance)))
-		fee := app.swapKeeper.GetParams(ctx).SwapFee
-		update := change.NewParameterChangeProposal("Fee", "Change swap fee", []change.ParamChange{
-			change.NewParamChange("swap", "SwapFee", `"0.012300000000000000"`),
+		minimum := app.hardKeeper.GetParams(ctx).MinimumBorrowUSDValue
+		update := change.NewParameterChangeProposal("Minimum", "Change HARD minimum borrow value", []change.ParamChange{
+			change.NewParamChange(hard.ModuleName, string(hard.KeyMinimumBorrowUSDValue), `"12.000000000000000000"`),
 		})
 		require.NoError(t, k.ValidatePubProposal(ctx, update))
-		require.False(t, fee.Equal(sdk.MustNewDecFromStr("0.0123")))
+		require.False(t, minimum.Equal(sdk.NewDec(12)))
 		base := *god.(*committee.MemberCommittee).BaseCommittee
 		base.ID, base.TallyOption = 40, committee.TALLY_OPTION_DEADLINE
 		token := &committee.TokenCommittee{BaseCommittee: &base, Quorum: sdk.MustNewDecFromStr("0.5"), TallyDenom: "swp"}
@@ -107,15 +108,33 @@ func TestV029CommitteeRetirement(t *testing.T) {
 		app.EndBlock(abci.RequestEndBlock{Height: header.Height})
 		app.Commit()
 		ctx = app.NewContext(true, header)
-		require.Equal(t, uint64(6), app.upgradeKeeper.GetModuleVersionMap(ctx)[committee.ModuleName])
+		require.Equal(t, uint64(7), app.upgradeKeeper.GetModuleVersionMap(ctx)[committee.ModuleName])
 		require.Equal(t, members, k.GetCommittees(ctx))
 		require.Empty(t, k.GetProposals(ctx))
 		require.Empty(t, k.GetVotes(ctx))
-		require.True(t, fee.Equal(app.swapKeeper.GetParams(ctx).SwapFee))
+		require.Equal(t, minimum, app.hardKeeper.GetParams(ctx).MinimumBorrowUSDValue)
 		require.Equal(t, balance, app.bankKeeper.GetBalance(ctx, member, "swp"))
 		_, err = k.SubmitProposal(ctx, member, token.ID, update)
 		require.ErrorIs(t, err, committee.ErrUnknownCommittee)
 		require.ErrorIs(t, k.AddVote(ctx, tokenID, member, committee.VOTE_TYPE_YES), committee.ErrUnknownProposal)
+	})
+}
+
+// Queue a unanimous KAVA proposal from the old binary, due at cutover.
+func queueV029Proposal(t *testing.T, app *App, ctx sdk.Context, member sdk.AccAddress, id uint64, msgs ...sdk.Msg) {
+	t.Helper()
+	k := app.govKeeper
+	start, end := ctx.BlockTime(), ctx.BlockTime().Add(time.Second)
+	p, err := gov.NewProposal(msgs, id, start, end, "", "Change", "Bundle", member)
+	require.NoError(t, err)
+	p.Status, p.VotingStartTime, p.VotingEndTime = gov.StatusVotingPeriod, &start, &end
+	k.SetProposal(ctx, p)
+	k.InsertActiveProposalQueue(ctx, id, end)
+	_, err = k.AddDeposit(ctx, id, member, k.GetParams(ctx).MinDeposit)
+	require.NoError(t, err)
+	app.stakingKeeper.IterateBondedValidatorsByPower(ctx, func(_ int64, v staking.ValidatorI) bool {
+		k.SetVote(ctx, gov.NewVote(id, sdk.AccAddress(v.GetOperator()), gov.NewNonSplitVoteOption(gov.OptionYes), ""))
+		return false
 	})
 }
 
@@ -159,20 +178,9 @@ func TestV029QueuedTokenCommitteeChange(t *testing.T) {
 		require.Equal(t, token.GetPermissions(), got.GetPermissions())
 		require.ErrorIs(t, content.ValidateBasic(), committee.ErrInvalidCommittee)
 
-		// Simulate a proposal submitted by the old binary and due at cutover.
-		start, end := ctx.BlockTime(), ctx.BlockTime().Add(time.Second)
-		p, err := gov.NewProposal([]sdk.Msg{removeMsg, restoreMsg}, 42, start, end, "", "Change", "Bundle", member)
-		require.NoError(t, err)
-		p.Status, p.VotingStartTime, p.VotingEndTime = gov.StatusVotingPeriod, &start, &end
-		k.SetProposal(ctx, p)
-		k.InsertActiveProposalQueue(ctx, p.Id, end)
+		const id = 42
 		opening := app.bankKeeper.GetBalance(ctx, member, "ukava")
-		_, err = k.AddDeposit(ctx, p.Id, member, k.GetParams(ctx).MinDeposit)
-		require.NoError(t, err)
-		app.stakingKeeper.IterateBondedValidatorsByPower(ctx, func(_ int64, v staking.ValidatorI) bool {
-			k.SetVote(ctx, gov.NewVote(p.Id, sdk.AccAddress(v.GetOperator()), gov.NewNonSplitVoteOption(gov.OptionYes), ""))
-			return false
-		})
+		queueV029Proposal(t, app, ctx, member, id, removeMsg, restoreMsg)
 		versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
 		versions[committee.ModuleName] = 5
 		app.upgradeKeeper.SetModuleVersionMap(ctx, versions)
@@ -183,7 +191,7 @@ func TestV029QueuedTokenCommitteeChange(t *testing.T) {
 
 		ctx = nextProtocolBlock(t, app, &header, votes)
 		require.Equal(t, 1, *calls)
-		_, found := k.GetDeposit(ctx, p.Id, member)
+		_, found := k.GetDeposit(ctx, id, member)
 		require.True(t, found)
 		_, err = k.SubmitProposal(ctx, msgs, "", "Restore", "Voting", member)
 		require.ErrorIs(t, err, govtypes.ErrInvalidProposalContent)
@@ -191,11 +199,11 @@ func TestV029QueuedTokenCommitteeChange(t *testing.T) {
 		app.Commit()
 
 		ctx = app.NewContext(true, header)
-		result, found := k.GetProposal(ctx, p.Id)
+		result, found := k.GetProposal(ctx, id)
 		require.True(t, found)
 		require.Equal(t, gov.StatusFailed, result.Status)
 		require.Equal(t, before, app.committeeKeeper.GetCommittees(ctx))
-		_, found = k.GetDeposit(ctx, p.Id, member)
+		_, found = k.GetDeposit(ctx, id, member)
 		require.False(t, found)
 		require.Equal(t, opening, app.bankKeeper.GetBalance(ctx, member, "ukava"))
 	})

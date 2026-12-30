@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	cmtjson "github.com/cometbft/cometbft/libs/json"
@@ -41,7 +42,7 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 			ctx sdk.Context, _ upgradetypes.Plan, from module.VersionMap,
 		) (module.VersionMap, error) {
 			calls++
-			checkSwapSettlement(t, app, ctx, wantSwap)
+			require.Equal(t, wantSwap, mustReadSwapCustody(t, app, ctx.WithGasMeter(sdk.NewInfiniteGasMeter())))
 			checkCommittees := expectMemberCommittees(t, app, ctx)
 			check := checkRepairAccounting(t, app, ctx, steps)
 			versions, err := app.runV029Upgrade(ctx, from, replayRewardFunding())
@@ -97,9 +98,15 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 	}
 	before, err := app.CreateQueryContext(plan.Height-1, false)
 	require.NoError(t, err)
-	wantBEP3 := replayBEP3(t, app, before.WithBlockHeader(*r.blocks[1].Block.Header.ToProto()).WithChainID(r.Chain), true)
+	before = before.WithBlockHeader(*r.blocks[1].Block.Header.ToProto()).WithChainID(r.Chain)
+	wantBEP3 := replayBEP3(t, app, before, true)
 	checkVaults := expectVaultsUnchanged(t, app, before)
 	wantSwap = mustReadSwapCustody(t, app, before)
+	returns := expectedSwapReturns(wantSwap)
+	checkSwap := expectSwapSettlement(t, app, before, wantSwap, returns, wantBEP3)
+	if phase == "restart" {
+		checkSwap(ctx)
+	}
 	if phase == "resume" {
 		logSwapCustody(plan.Height-1, wantSwap)
 		logSwapAllocations(plan.Height-1, wantSwap)
@@ -118,7 +125,17 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 		}
 		req := replayRequest(block, s.LastValidators)
 		checkRewards := expectRewardBlock(t, app, app.NewContext(true, req.Header))
-		events := app.BeginBlock(req).Events
+		begin := time.Now()
+		result := app.BeginBlock(req)
+		elapsed := time.Since(begin)
+		fmt.Printf("begin_block height=%d bytes=%d duration_us=%d\n",
+			req.Header.Height, result.Size(), elapsed.Microseconds())
+		events := result.Events
+		upgrading := req.Header.Height == plan.Height
+		paid := returns.checkEvents(t, events, upgrading)
+		if upgrading {
+			logSwapEvents(plan.Height, paid)
+		}
 		require.Equal(t, wantCalls, calls)
 		checkRepairEvents(t, app, req.Header.Height, receipts, events)
 		receipts = nil
@@ -130,10 +147,7 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 			require.IsType(t, &committee.MemberCommittee{}, com)
 		}
 		checkVaults(ctx)
-		gotSwap := mustReadSwapCustody(t, app, ctx)
-		require.Equal(t, wantSwap, gotSwap)
-		logSwapAllocations(req.Header.Height, gotSwap)
-		require.Equal(t, wantBEP3, replayBEP3(t, app, ctx, false), "BEP3 at %d", req.Header.Height)
+		checkSwap(ctx)
 		custody, err := readBKAVACustody(app, ctx)
 		require.NoError(t, err)
 		require.Equal(t, wantCustody, custody, "bKAVA custody at %d", req.Header.Height)

@@ -25,9 +25,14 @@ import (
 	"github.com/cosmos/cosmos-sdk/types/tx"
 	"github.com/cosmos/cosmos-sdk/x/authz"
 	bank "github.com/cosmos/cosmos-sdk/x/bank/types"
+	gov "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
+	legacygov "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
+	change "github.com/cosmos/cosmos-sdk/x/params/types/proposal"
 	"github.com/stretchr/testify/require"
 
+	committee "github.com/kava-labs/kava/x/committee/types"
 	incentive "github.com/kava-labs/kava/x/incentive/types"
+	swap "github.com/kava-labs/kava/x/swap/types"
 )
 
 func TestRetiredIncentiveModule(t *testing.T) {
@@ -52,6 +57,20 @@ func TestRetiredIncentiveModule(t *testing.T) {
 	require.JSONEq(t, "{}", string(genesis.ExportGenesis(ctx, app.appCodec)))
 	for _, old := range []string{`{"params":{}}`, `{"earn_claims":[]}`, `{"swap_reward_state":{}}`} {
 		require.Error(t, genesis.ValidateGenesis(app.appCodec, cfg.TxConfig, json.RawMessage(old)))
+	}
+}
+
+func TestRetiredSwapRoutes(t *testing.T) {
+	app := NewTestApp()
+	mod := app.mm.Modules[swap.ModuleName]
+	_, begin := mod.(module.BeginBlockAppModule)
+	_, end := mod.(module.EndBlockAppModule)
+	require.False(t, begin)
+	require.False(t, end)
+	require.Nil(t, ModuleBasics[swap.ModuleName].GetTxCmd())
+	require.Nil(t, ModuleBasics[swap.ModuleName].GetQueryCmd())
+	for _, method := range []string{"Params", "Pools", "Deposits"} {
+		require.Nil(t, app.GRPCQueryRouter().Route("/kava.swap.v1beta1.Query/"+method))
 	}
 }
 
@@ -134,6 +153,8 @@ func TestRetiredTransactions(t *testing.T) {
 		reject(granteeKey, &exec)
 		nested := authz.NewMsgExec(grantee, []sdk.Msg{&exec})
 		reject(granteeKey, &nested)
+		// Check the separate Authz Amino codec last. It caches JSON on the inner Any.
+		require.Contains(t, string(exec.GetSignBytes()), moduleName+"/"+kind)
 	}
 	// USDX encoded the multiplier directly, the other claims as repeated selections.
 	checkRetired("incentive", "MsgClaimUSDXMintingReward", "12056c61726765")
@@ -158,6 +179,14 @@ func TestRetiredTransactions(t *testing.T) {
 	checkRetired("bep3", "MsgClaimAtomicSwap", id+"1a"+id[2:])
 	checkRetired("bep3", "MsgRefundAtomicSwap", id)
 
+	// Swap deposits and both trades share the same wire fields. Each uses
+	// 1 ukava, 2 usdx, 1% slippage and a deadline after the test block.
+	const pair = deposit + "1a090a0475736478120132221131303030303030303030303030303030302880a4a7da06"
+	checkRetired("swap", "MsgDeposit", pair)
+	checkRetired("swap", "MsgSwapExactForTokens", pair)
+	checkRetired("swap", "MsgSwapForExactTokens", pair)
+	checkRetired("swap", "MsgWithdraw", "1201331a0a0a05756b61766112013122090a04757364781201322880a4a7da06")
+
 	// Every Kava message with no handler needs a case above. This also catches
 	// a service allowlist that accidentally drops a live route.
 	var unhandled []string
@@ -167,6 +196,23 @@ func TestRetiredTransactions(t *testing.T) {
 		}
 	}
 	require.ElementsMatch(t, retired, unhandled)
+
+	// Parameter proposals carry the old keys and JSON values as strings.
+	// All three submission formats must still unpack without the subspace.
+	content := change.NewParameterChangeProposal("Swap", "Update fee and pools", swapParamChanges())
+	legacy, err := legacygov.NewMsgSubmitProposal(content, nil, owner)
+	require.NoError(t, err)
+	action, err := gov.NewLegacyContent(content, app.govKeeper.GetGovernanceAccount(ctx).GetAddress().String())
+	require.NoError(t, err)
+	proposal, err := gov.NewMsgSubmitProposal([]sdk.Msg{action}, nil, owner.String(), "", "Swap", "Update fee and pools")
+	require.NoError(t, err)
+	member, err := committee.NewMsgSubmitProposal(content, owner, 3)
+	require.NoError(t, err)
+	for _, msg := range []sdk.Msg{legacy, proposal, member} {
+		archive.checkQueries(t, queries, signed(ownerKey, msg), []sdk.Msg{msg})
+		exec := authz.NewMsgExec(grantee, []sdk.Msg{msg})
+		archive.checkQueries(t, queries, signed(granteeKey, &exec), []sdk.Msg{&exec})
+	}
 
 	for _, state := range []sdk.Context{ctx, app.NewContext(true, ctx.BlockHeader())} {
 		for _, addr := range []sdk.AccAddress{owner, grantee} {

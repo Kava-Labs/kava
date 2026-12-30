@@ -221,6 +221,11 @@ func replayInfo(t *testing.T, app *App) abci.ResponseInfo {
 func commitReplayBlock(t *testing.T, app *App, home string, b *cmt.Block, s *state.State) {
 	t.Helper()
 	end := app.EndBlock(abci.RequestEndBlock{Height: b.Height})
+	raw, err := json.Marshal(end.Events)
+	require.NoError(t, err)
+	eventBytes := (&abci.ResponseEndBlock{Events: end.Events}).Size()
+	fmt.Printf("end_events height=%d count=%d bytes=%d hash=%x\n",
+		b.Height, len(end.Events), eventBytes, sha256.Sum256(raw))
 	updates, err := cmt.PB2TM.ValidatorUpdates(end.ValidatorUpdates)
 	require.NoError(t, err)
 	s.LastValidators, s.Validators = s.Validators, s.NextValidators

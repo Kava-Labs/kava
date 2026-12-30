@@ -149,23 +149,6 @@
       }
     },
     {
-      "url": "./out/swagger/kava/swap/v1beta1/query.swagger.json",
-      "tags": {
-        "rename": {
-          "Query": "Swap"
-        }
-      },
-      "operationIds": {
-        "rename": [
-          {
-            "type": "regex",
-            "from": "(.*)",
-            "to": "Swap$1"
-          }
-        ]
-      }
-    },
-    {
       "url": "./out/swagger/kava/savings/v1beta1/query.swagger.json",
       "tags": {
         "rename": {

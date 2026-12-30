@@ -15,3 +15,12 @@ lint:
 breaking:
   use:
     - FILE
+  # Remove once the comparison base includes Swap retirement.
+  ignore_only:
+    FILE_NO_DELETE:
+      - kava/swap/v1beta1/swap.proto
+      - kava/swap/v1beta1/query.proto
+    FIELD_NO_DELETE:
+      - kava/swap/v1beta1/genesis.proto
+    SERVICE_NO_DELETE:
+      - kava/swap/v1beta1/tx.proto

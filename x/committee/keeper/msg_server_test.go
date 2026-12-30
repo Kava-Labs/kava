@@ -15,7 +15,7 @@ import (
 	"github.com/kava-labs/kava/app"
 	"github.com/kava-labs/kava/x/committee/keeper"
 	"github.com/kava-labs/kava/x/committee/types"
-	swaptypes "github.com/kava-labs/kava/x/swap/types"
+	hardtypes "github.com/kava-labs/kava/x/hard/types"
 )
 
 //NewDistributionGenesisWithPool creates a default distribution genesis state with some coins in the community pool.
@@ -78,9 +78,9 @@ func (suite *MsgServerTestSuite) TestSubmitProposalMsg_Valid() {
 			"A Title",
 			"A description of this proposal.",
 			[]proposal.ParamChange{{
-				Subspace: swaptypes.ModuleName,
-				Key:      string(swaptypes.KeySwapFee),
-				Value:    "\"0.001500000000000000\"",
+				Subspace: hardtypes.ModuleName,
+				Key:      string(hardtypes.KeyMinimumBorrowUSDValue),
+				Value:    `"12.000000000000000000"`,
 			}},
 		),
 		suite.addresses[0],
@@ -102,7 +102,7 @@ func (suite *MsgServerTestSuite) TestSubmitProposalMsg_Invalid() {
 			"A Title",
 			"A description of this proposal.",
 			[]proposal.ParamChange{{
-				Subspace: swaptypes.ModuleName,
+				Subspace: hardtypes.ModuleName,
 				Key:      "nonsense-key",
 				Value:    "nonsense-value",
 			}},
@@ -169,9 +169,9 @@ func (suite *MsgServerTestSuite) TestSubmitProposalMsgAndVote() {
 			"A Title",
 			"A description of this proposal.",
 			[]proposal.ParamChange{{
-				Subspace: swaptypes.ModuleName,
-				Key:      string(swaptypes.KeySwapFee),
-				Value:    "\"0.001500000000000000\"",
+				Subspace: hardtypes.ModuleName,
+				Key:      string(hardtypes.KeyMinimumBorrowUSDValue),
+				Value:    `"12.000000000000000000"`,
 			}},
 		),
 		suite.addresses[0],

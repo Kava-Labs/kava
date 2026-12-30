@@ -36,7 +36,6 @@ import (
 	liquidtypes "github.com/kava-labs/kava/x/liquid/types"
 	pricefeedtypes "github.com/kava-labs/kava/x/pricefeed/types"
 	savingstypes "github.com/kava-labs/kava/x/savings/types"
-	swaptypes "github.com/kava-labs/kava/x/swap/types"
 )
 
 // QueryClient is a wrapper with all Cosmos and Kava grpc query clients
@@ -80,7 +79,6 @@ type QueryClient struct {
 	Liquid    liquidtypes.QueryClient
 	Pricefeed pricefeedtypes.QueryClient
 	Savings   savingstypes.QueryClient
-	Swap      swaptypes.QueryClient
 }
 
 // NewQueryClient creates a new QueryClient and initializes all the module query clients
@@ -123,7 +121,6 @@ func NewQueryClient(grpcEndpoint string) (*QueryClient, error) {
 		Liquid:    liquidtypes.NewQueryClient(conn),
 		Pricefeed: pricefeedtypes.NewQueryClient(conn),
 		Savings:   savingstypes.NewQueryClient(conn),
-		Swap:      swaptypes.NewQueryClient(conn),
 	}
 	return client, nil
 }

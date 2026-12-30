@@ -11,7 +11,7 @@ import (
 	sdkmath "cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
-	"github.com/kava-labs/kava/x/swap/types"
+	v1 "github.com/kava-labs/kava/x/swap/legacy/v1"
 )
 
 // Allocation is one owner's share of a pool. Both coins keep their original
@@ -27,7 +27,7 @@ type Allocation struct {
 // AllocatePool divides each reserve independently among all recorded owners.
 // Results are ordered by ascending raw address, also the tie-break for equal
 // remainders. No position is removed before pricing the others.
-func AllocatePool(pool types.PoolRecord, shares types.ShareRecords) ([]Allocation, error) {
+func AllocatePool(pool v1.PoolRecord, shares v1.ShareRecords) ([]Allocation, error) {
 	for _, n := range []sdkmath.Int{pool.TotalShares, pool.ReservesA.Amount, pool.ReservesB.Amount} {
 		if n.IsNil() || n.BigInt().BitLen() > sdkmath.MaxBitLen {
 			return nil, fmt.Errorf("pool %q: missing or out-of-range shares or reserves", pool.PoolID)
@@ -38,7 +38,7 @@ func AllocatePool(pool types.PoolRecord, shares types.ShareRecords) ([]Allocatio
 	}
 
 	owners := slices.Clone(shares)
-	slices.SortFunc(owners, func(a, b types.ShareRecord) int {
+	slices.SortFunc(owners, func(a, b v1.ShareRecord) int {
 		return bytes.Compare(a.Depositor, b.Depositor)
 	})
 	remaining := pool.TotalShares
@@ -75,7 +75,7 @@ func AllocatePool(pool types.PoolRecord, shares types.ShareRecords) ([]Allocatio
 
 // splitReserve uses the largest remainder method. The owners must be in
 // address order and their shares must sum to total.
-func splitReserve(reserve sdk.Coin, total sdkmath.Int, owners types.ShareRecords) []sdk.Coin {
+func splitReserve(reserve sdk.Coin, total sdkmath.Int, owners v1.ShareRecords) []sdk.Coin {
 	type remainder struct {
 		index int
 		value *big.Int

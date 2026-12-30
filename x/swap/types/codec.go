@@ -2,15 +2,13 @@ package types
 
 import (
 	"github.com/cosmos/cosmos-sdk/codec"
-	"github.com/cosmos/cosmos-sdk/codec/types"
-	cryptocodec "github.com/cosmos/cosmos-sdk/crypto/codec"
+	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	"github.com/cosmos/cosmos-sdk/types/msgservice"
+	"github.com/cosmos/cosmos-sdk/types/tx"
 	authzcodec "github.com/cosmos/cosmos-sdk/x/authz/codec"
 )
 
-// RegisterLegacyAminoCodec registers all the necessary types and interfaces for the
-// governance module.
+// RegisterLegacyAminoCodec preserves the names used in historical transactions.
 func RegisterLegacyAminoCodec(cdc *codec.LegacyAmino) {
 	cdc.RegisterConcrete(&MsgDeposit{}, "swap/MsgDeposit", nil)
 	cdc.RegisterConcrete(&MsgWithdraw{}, "swap/MsgWithdraw", nil)
@@ -18,30 +16,16 @@ func RegisterLegacyAminoCodec(cdc *codec.LegacyAmino) {
 	cdc.RegisterConcrete(&MsgSwapForExactTokens{}, "swap/MsgSwapForExactTokens", nil)
 }
 
-// RegisterInterfaces registers proto messages under their interfaces for unmarshalling,
-// in addition to registerting the msg service for handling tx msgs
-func RegisterInterfaces(registry types.InterfaceRegistry) {
+// RegisterInterfaces permits decoding historical transactions and their results.
+func RegisterInterfaces(registry codectypes.InterfaceRegistry) {
 	registry.RegisterImplementations((*sdk.Msg)(nil),
-		&MsgDeposit{},
-		&MsgWithdraw{},
-		&MsgSwapExactForTokens{},
-		&MsgSwapForExactTokens{},
+		&MsgDeposit{}, &MsgWithdraw{}, &MsgSwapExactForTokens{}, &MsgSwapForExactTokens{},
 	)
-
-	msgservice.RegisterMsgServiceDesc(registry, &_Msg_serviceDesc)
+	registry.RegisterImplementations((*tx.MsgResponse)(nil),
+		&MsgDepositResponse{}, &MsgWithdrawResponse{}, &MsgSwapExactForTokensResponse{}, &MsgSwapForExactTokensResponse{},
+	)
 }
 
-var (
-	amino = codec.NewLegacyAmino()
-	// ModuleCdc represents the legacy amino codec for the module
-	ModuleCdc = codec.NewAminoCodec(amino)
-)
-
 func init() {
-	RegisterLegacyAminoCodec(amino)
-	cryptocodec.RegisterCrypto(amino)
-
-	// Register all Amino interfaces and concrete types on the authz Amino codec so that this can later be
-	// used to properly serialize MsgGrant and MsgExec instances
 	RegisterLegacyAminoCodec(authzcodec.Amino)
 }

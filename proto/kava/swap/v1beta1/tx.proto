@@ -7,18 +7,6 @@ import "gogoproto/gogo.proto";
 
 option go_package = "github.com/kava-labs/kava/x/swap/types";
 
-// Msg defines the swap Msg service.
-service Msg {
-  // Deposit defines a method for depositing liquidity into a pool
-  rpc Deposit(MsgDeposit) returns (MsgDepositResponse);
-  // Withdraw defines a method for withdrawing liquidity into a pool
-  rpc Withdraw(MsgWithdraw) returns (MsgWithdrawResponse);
-  // SwapExactForTokens represents a message for trading exact coinA for coinB
-  rpc SwapExactForTokens(MsgSwapExactForTokens) returns (MsgSwapExactForTokensResponse);
-  // SwapForExactTokens represents a message for trading coinA for an exact coinB
-  rpc SwapForExactTokens(MsgSwapForExactTokens) returns (MsgSwapForExactTokensResponse);
-}
-
 // MsgDeposit represents a message for depositing liquidity into a pool
 message MsgDeposit {
   option (gogoproto.goproto_getters) = false;

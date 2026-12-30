@@ -157,7 +157,6 @@ import (
 	savingskeeper "github.com/kava-labs/kava/x/savings/keeper"
 	savingstypes "github.com/kava-labs/kava/x/savings/types"
 	"github.com/kava-labs/kava/x/swap"
-	swapkeeper "github.com/kava-labs/kava/x/swap/keeper"
 	swaptypes "github.com/kava-labs/kava/x/swap/types"
 	validatorvesting "github.com/kava-labs/kava/x/validator-vesting"
 	validatorvestingrest "github.com/kava-labs/kava/x/validator-vesting/client/rest"
@@ -318,7 +317,6 @@ type App struct {
 	auctionKeeper         auctionkeeper.Keeper
 	issuanceKeeper        issuancekeeper.Keeper
 	pricefeedKeeper       pricefeedkeeper.Keeper
-	swapKeeper            swapkeeper.Keeper
 	cdpKeeper             cdpkeeper.Keeper
 	hardKeeper            hardkeeper.Keeper
 	committeeKeeper       committeekeeper.Keeper
@@ -419,7 +417,6 @@ func NewApp(
 	auctionSubspace := app.paramsKeeper.Subspace(auctiontypes.ModuleName)
 	issuanceSubspace := app.paramsKeeper.Subspace(issuancetypes.ModuleName)
 	pricefeedSubspace := app.paramsKeeper.Subspace(pricefeedtypes.ModuleName)
-	swapSubspace := app.paramsKeeper.Subspace(swaptypes.ModuleName)
 	cdpSubspace := app.paramsKeeper.Subspace(cdptypes.ModuleName)
 	hardSubspace := app.paramsKeeper.Subspace(hardtypes.ModuleName)
 	ibcSubspace := app.paramsKeeper.Subspace(ibcexported.ModuleName)
@@ -613,13 +610,6 @@ func NewApp(
 		keys[pricefeedtypes.StoreKey],
 		pricefeedSubspace,
 	)
-	app.swapKeeper = swapkeeper.NewKeeper(
-		appCodec,
-		keys[swaptypes.StoreKey],
-		swapSubspace,
-		app.accountKeeper,
-		app.bankKeeper,
-	)
 	app.cdpKeeper = cdpkeeper.NewKeeper(
 		appCodec,
 		keys[cdptypes.StoreKey],
@@ -783,7 +773,7 @@ func NewApp(
 		bep3.NewAppModule(keys[bep3types.StoreKey], keys[paramstypes.StoreKey], app.legacyAmino, app.accountKeeper),
 		pricefeed.NewAppModule(app.pricefeedKeeper, app.accountKeeper),
 		validatorvesting.NewAppModule(app.bankKeeper),
-		swap.NewAppModule(app.swapKeeper, app.accountKeeper),
+		swap.NewAppModule(keys[swaptypes.StoreKey], keys[paramstypes.StoreKey], app.accountKeeper, app.bankKeeper),
 		cdp.NewAppModule(app.cdpKeeper, app.accountKeeper, app.pricefeedKeeper, app.bankKeeper),
 		hard.NewAppModule(app.hardKeeper, app.accountKeeper, app.bankKeeper, app.pricefeedKeeper),
 		committee.NewAppModule(app.committeeKeeper, app.bankKeeper),
@@ -921,7 +911,6 @@ func NewApp(
 		savingstypes.ModuleName,
 		bep3types.ModuleName,
 		pricefeedtypes.ModuleName,
-		swaptypes.ModuleName,
 		cdptypes.ModuleName, // reads market prices, so must run after pricefeed genesis
 		hardtypes.ModuleName,
 		incentivetypes.ModuleName,
@@ -929,6 +918,9 @@ func NewApp(
 		evmutiltypes.ModuleName,
 		earntypes.ModuleName,
 		communitytypes.ModuleName,
+		// The old reserves invariant first created the Swap account after
+		// the other module accounts. Preserve their genesis account numbers.
+		swaptypes.ModuleName,
 		genutiltypes.ModuleName, // runs arbitrary txs included in genisis state, so run after modules have been initialized
 		// Add all remaining modules with an empty InitGenesis below since cosmos 0.45.0 requires it
 		vestingtypes.ModuleName,
@@ -1044,6 +1036,9 @@ func (app *App) InitChainer(ctx sdk.Context, req abci.RequestInitChain) abci.Res
 	// even when a partial genesis includes only x/auth for these accounts.
 	if genesisState[bep3types.ModuleName] == nil {
 		genesisState[bep3types.ModuleName] = bep3.AppModuleBasic{}.DefaultGenesis(app.appCodec)
+	}
+	if genesisState[swaptypes.ModuleName] == nil {
+		genesisState[swaptypes.ModuleName] = swap.AppModuleBasic{}.DefaultGenesis(app.appCodec)
 	}
 	if genesisState[kavadisttypes.ModuleName] == nil {
 		genesisState[kavadisttypes.ModuleName] = kavadist.AppModuleBasic{}.DefaultGenesis(app.appCodec)
