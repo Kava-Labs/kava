@@ -1,0 +1,361 @@
+package app
+
+import (
+	"fmt"
+	"maps"
+	"math/big"
+	"testing"
+	"time"
+
+	abci "github.com/cometbft/cometbft/abci/types"
+	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/types/module"
+	legacygov "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
+	params "github.com/cosmos/cosmos-sdk/x/params/types"
+	upgrade "github.com/cosmos/cosmos-sdk/x/upgrade/types"
+	"github.com/stretchr/testify/require"
+
+	bep3 "github.com/kava-labs/kava/x/bep3/types"
+	committee "github.com/kava-labs/kava/x/committee/types"
+	earnkeeper "github.com/kava-labs/kava/x/earn/keeper"
+	"github.com/kava-labs/kava/x/earn/settlement"
+	earn "github.com/kava-labs/kava/x/earn/types"
+	evmutil "github.com/kava-labs/kava/x/evmutil/types"
+	hard "github.com/kava-labs/kava/x/hard/types"
+	kavadist "github.com/kava-labs/kava/x/kavadist/types"
+	liquid "github.com/kava-labs/kava/x/liquid/types"
+	savingskeeper "github.com/kava-labs/kava/x/savings/keeper"
+	savings "github.com/kava-labs/kava/x/savings/types"
+	swapsettlement "github.com/kava-labs/kava/x/swap/settlement"
+	swap "github.com/kava-labs/kava/x/swap/types"
+)
+
+func savingsSettlement(app *App) settlement.SavingsSettlement {
+	return settlement.SavingsSettlement{
+		EarnKey: app.keys[earn.StoreKey], SavingsKey: app.keys[savings.StoreKey], HardKey: app.keys[hard.StoreKey],
+		Codec: app.appCodec, Vaults: &app.earnKeeper, Accounts: app.accountKeeper, Bank: app.bankKeeper,
+	}
+}
+
+// Run the preceding settlements in the caller's trial cache. The regular
+// upgrade does not call Savings settlement.
+func beforeSavings(app *App, ctx sdk.Context, from module.VersionMap) error {
+	// Missing modules would be initialized from genesis by RunMigrations.
+	current := app.mm.GetVersionMap()
+	for _, name := range []string{bep3.ModuleName, committee.ModuleName, swap.ModuleName,
+		earn.ModuleName, savings.ModuleName, hard.ModuleName} {
+		if v := from[name]; v == 0 || v > current[name] {
+			return fmt.Errorf("unexpected %s consensus version %d", name, v)
+		}
+	}
+	if err := app.committeeKeeper.RetireTokenCommittees(ctx, app.bankKeeper); err != nil {
+		return fmt.Errorf("retire token committees: %w", err)
+	}
+	if from[swap.ModuleName] == 1 {
+		key := app.keys[swap.StoreKey]
+		if err := swapsettlement.SettlePools(ctx, key, app.appCodec, app.accountKeeper, app.bankKeeper); err != nil {
+			return fmt.Errorf("settle Swap: %w", err)
+		}
+	}
+	return nil
+}
+
+// Only synthetic networks commit these returns. The existing coordinator
+// finds no token committees or Swap positions left and runs migrations once.
+func savingsUpgradeHandler(app *App, retained sdk.Coins, funding liquidRewardFunding) upgrade.UpgradeHandler {
+	return func(ctx sdk.Context, _ upgrade.Plan, from module.VersionMap) (module.VersionMap, error) {
+		ctx, commit := ctx.CacheContext()
+		if err := beforeSavings(app, ctx, from); err != nil {
+			return nil, err
+		}
+		if err := savingsSettlement(app).Settle(ctx, retained); err != nil {
+			return nil, fmt.Errorf("settle Savings: %w", err)
+		}
+		versions, err := app.runV029Upgrade(ctx, from, funding)
+		if err != nil {
+			return nil, err
+		}
+		commit()
+		return versions, nil
+	}
+}
+
+// Alice has an existing wallet balance, a direct Savings deposit and
+// a single share record containing both strategies. The second validator's
+// bKAVA belongs to no active vault and must stay in Savings under Earn.
+func TestV029SavingsSettlement(t *testing.T) {
+	genesis := internalTestnetGenesis(t)
+	config := MakeEncodingConfig()
+	run := newProtocolAppRunner(t, genesis.ChainID, config)
+	var header tmproto.Header
+	var votes []abci.VoteInfo
+	var plan upgrade.Plan
+	var f bkavaFixture
+	var retained sdk.Coins
+	var lent hard.Deposit
+	var funding liquidRewardFunding
+	check := func(app *App, ctx sdk.Context) {
+		t.Helper()
+		require.Equal(t, plan.Height, app.upgradeKeeper.GetDoneHeight(ctx, plan.Name))
+		requireSwapRetired(t, app, ctx)
+		requireRetiredSubspace(t, app, ctx, savings.ModuleName)
+		checkRepairInvariants(t, app, ctx)
+		checkSavingsInvariants(t, app, ctx)
+		require.Equal(t, f.coin(20), app.bankKeeper.GetBalance(ctx, f.alice.addr, f.denom))
+		require.Equal(t, f.coin(5), app.bankKeeper.GetBalance(ctx, f.bob, f.denom))
+		require.Equal(t, f.coin(25), app.bankKeeper.GetSupply(ctx, f.denom))
+		custody, err := readBKAVACustody(app, ctx)
+		require.NoError(t, err)
+		require.Equal(t, sdk.ZeroInt(), custody.byDenom[f.denom].uncovered())
+		inv := mustReadEarnCustody(t, app, ctx)
+		require.Equal(t, retained, inv.unmatched)
+		require.Equal(t, retained, inv.bank)
+		require.Empty(t, inv.direct)
+		require.Len(t, inv.vaults, 1)
+		stored, found := app.hardKeeper.GetDeposit(ctx, lent.Depositor)
+		require.True(t, found)
+		require.Equal(t, lent, stored)
+		queries := savingskeeper.NewQueryServerImpl(app.savingsKeeper)
+		saved, err := queries.Deposits(sdk.WrapSDKContext(ctx), &savings.QueryDepositsRequest{})
+		require.NoError(t, err)
+		require.Equal(t, savings.Deposits{savings.NewDeposit(lent.Depositor, retained)}, saved.Deposits)
+		supply, err := queries.TotalSupply(sdk.WrapSDKContext(ctx), &savings.QueryTotalSupplyRequest{})
+		require.NoError(t, err)
+		require.Equal(t, sdk.NewCoins(sdk.NewInt64Coin("bkava", 1_000_000)), supply.Result)
+		share, err := earnkeeper.NewQueryServerImpl(app.earnKeeper).Deposits(sdk.WrapSDKContext(ctx),
+			&earn.QueryDepositsRequest{Depositor: f.alice.addr.String()})
+		require.NoError(t, err)
+		require.Len(t, share.Deposits, 1)
+		require.Equal(t, earn.VaultShares{earn.NewVaultShare("usdx", sdk.NewDec(5_000_000))}, share.Deposits[0].Shares)
+	}
+
+	run(func(app *App) {
+		header, votes = initInternalTestnet(t, app, genesis)
+		ctx := nextProtocolBlock(t, app, &header, votes)
+		// The 25 bKAVA in circulation have only 24 KAVA of backing.
+		f = seedBKAVAWithBacking(t, app, ctx, config.TxConfig, 24_000_000)
+		funds := TestApp{App: *app}
+		require.NoError(t, funds.FundModuleAccount(ctx, liquid.ModuleName, sdk.NewCoins(ukava(1_000_000))))
+		funding = repairFunding(ctx, 1_000_000)
+		other, ok := app.stakingKeeper.GetValidatorByConsAddr(ctx, votes[1].Validator.Address)
+		require.True(t, ok)
+		seedLiquidDelegation(t, app, ctx, other, 1_000_000)
+		retained = sdk.NewCoins(sdk.NewInt64Coin(app.liquidKeeper.GetLiquidStakingTokenDenom(other.GetOperator()), 1_000_000))
+		require.NoError(t, funds.FundModuleAccount(ctx, savings.ModuleName, retained))
+		addr := app.accountKeeper.GetModuleAddress(earn.ModuleName)
+		app.savingsKeeper.SetDeposit(ctx, savings.NewDeposit(addr, retained.Add(f.coin(15))))
+		coins := sdk.NewCoins(usdx(5_000_000))
+		require.NoError(t, funds.FundModuleAccount(ctx, earn.ModuleName, coins))
+		require.NoError(t, app.hardKeeper.Deposit(ctx, addr, coins))
+		lent, ok = app.hardKeeper.GetDeposit(ctx, addr)
+		require.True(t, ok)
+		v := earn.NewVaultRecord("usdx", sdk.NewDec(5_000_000))
+		app.earnKeeper.SetVaultRecord(ctx, v)
+		r, ok := app.earnKeeper.GetVaultShareRecord(ctx, f.alice.addr)
+		require.True(t, ok)
+		r.Shares = r.Shares.Add(v.TotalShares)
+		app.earnKeeper.SetVaultShareRecord(ctx, r)
+
+		lp, err := sdk.AccAddressFromBech32("kava173w2zz287s36ewnnkf4mjansnthnnsz7rtrxqc")
+		require.NoError(t, err)
+		restoreSwapPools(t, app, ctx, lp)
+		base := *app.committeeKeeper.GetCommittees(ctx)[0].(*committee.MemberCommittee).BaseCommittee
+		base.ID, base.TallyOption = 40, committee.TALLY_OPTION_DEADLINE
+		token := &committee.TokenCommittee{
+			BaseCommittee: &base, Quorum: sdk.MustNewDecFromStr("0.5"), TallyDenom: f.denom,
+		}
+		app.committeeKeeper.SetCommittee(ctx, token)
+		proposal := legacygov.NewTextProposal("Open", "Close before settlement")
+		id, err := app.committeeKeeper.StoreNewProposal(ctx, proposal, token.ID, ctx.BlockTime().Add(time.Hour))
+		require.NoError(t, err)
+		app.committeeKeeper.SetVote(ctx, committee.NewVote(id, f.alice.addr, committee.VOTE_TYPE_YES))
+		versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
+		versions[swap.ModuleName], versions[committee.ModuleName] = 1, 5
+		versions[savings.ModuleName], versions[kavadist.ModuleName] = 1, 1
+		ctx.KVStore(app.keys[params.StoreKey]).Set([]byte("savings/SupportedDenoms"), []byte(`["bkava","ukava"]`))
+		app.upgradeKeeper.SetModuleVersionMap(ctx, versions)
+		plan = upgrade.Plan{Name: t.Name(), Height: header.Height + 1}
+		handler := savingsUpgradeHandler(app, retained, funding)
+
+		checkSavingsVersions(t, app, ctx, plan, handler)
+
+		// A late migration failure rolls back both sets of payouts and
+		// the prior committee closure, including their events.
+		retry, _ := ctx.CacheContext()
+		account := app.accountKeeper.GetModuleAccount(retry, kavadist.KavaDistMacc)
+		app.accountKeeper.RemoveAccount(retry, account)
+		opening := mustReadSwapCustody(t, app, retry)
+		vaultsUnchanged := expectVaultsUnchanged(t, app, retry)
+		_, err = handler(retry, plan, versions)
+		require.ErrorContains(t, err, "missing or invalid kavadist module account")
+		require.Empty(t, retry.EventManager().Events())
+		require.Equal(t, opening, mustReadSwapCustody(t, app, retry))
+		vaultsUnchanged(retry)
+		require.Equal(t, f.coin(6), app.bankKeeper.GetBalance(retry, f.alice.addr, f.denom))
+		require.Empty(t, app.bankKeeper.GetAllBalances(retry, lp))
+		require.Len(t, app.committeeKeeper.GetProposalsByCommittee(retry, token.ID), 1)
+		_, ok = app.committeeKeeper.GetVote(retry, id, f.alice.addr)
+		require.True(t, ok)
+		app.accountKeeper.SetModuleAccount(retry, account)
+		clean, _ := ctx.CacheContext()
+		want, err := handler(clean, plan, versions)
+		require.NoError(t, err)
+		got, err := handler(retry, plan, versions)
+		require.NoError(t, err)
+		require.Equal(t, want, got)
+		require.Equal(t, clean.EventManager().Events(), retry.EventManager().Events())
+		for name, key := range app.keys {
+			left, right := sdk.DiffKVStores(clean.KVStore(key), retry.KVStore(key), nil)
+			require.Empty(t, left, name)
+			require.Empty(t, right, name)
+		}
+
+		app.upgradeKeeper.SetUpgradeHandler(plan.Name, handler)
+		require.NoError(t, app.upgradeKeeper.ScheduleUpgrade(ctx, plan))
+		app.EndBlock(abci.RequestEndBlock{Height: header.Height})
+		app.Commit()
+		header.Height++
+		header.Time = header.Time.Add(6 * time.Second)
+		result := app.BeginBlock(abci.RequestBeginBlock{Header: header, LastCommitInfo: abci.CommitInfo{Votes: votes}})
+		expectedSwapReturns(opening).checkEvents(t, result.Events, true)
+		checkSavingsOrder(t, app, result.Events, id, f.coin(6))
+		app.EndBlock(abci.RequestEndBlock{Height: header.Height})
+		app.Commit()
+		check(app, app.NewContext(true, header))
+	})
+
+	run(func(app *App) {
+		handler := savingsUpgradeHandler(app, retained, funding)
+		app.upgradeKeeper.SetUpgradeHandler(plan.Name, handler)
+		check(app, app.NewContext(true, header))
+		ctx := nextProtocolBlock(t, app, &header, votes)
+		check(app, ctx)
+		repeat, _ := ctx.CacheContext()
+		versions := app.upgradeKeeper.GetModuleVersionMap(repeat)
+		again, err := handler(repeat, plan, versions)
+		require.NoError(t, err)
+		require.Equal(t, versions, again)
+		require.Empty(t, repeat.EventManager().Events())
+		check(app, repeat)
+
+		// No second payout. A separate HARD withdrawal still succeeds.
+		alice := f.alice
+		unsave := savings.NewMsgWithdraw(alice.addr, sdk.NewCoins(f.coin(4)))
+		res := alice.tryDeliver(t, app, ctx, &unsave)
+		require.Equal(t, savings.ErrNoDepositFound.ABCICode(), res.Code, res.Log)
+		res = alice.tryDeliver(t, app, ctx, earn.NewMsgWithdraw(alice.addr.String(), f.coin(10), earn.STRATEGY_TYPE_SAVINGS))
+		require.Equal(t, earn.ErrVaultRecordNotFound.ABCICode(), res.Code, res.Log)
+		alice.deliver(t, app, ctx, earn.NewMsgWithdraw(alice.addr.String(), usdx(5_000_000), earn.STRATEGY_TYPE_HARD))
+		require.Equal(t, usdx(5_000_000), app.bankKeeper.GetBalance(ctx, alice.addr, "usdx"))
+		require.Equal(t, f.coin(20), app.bankKeeper.GetBalance(ctx, alice.addr, f.denom))
+		checkSavingsInvariants(t, app, ctx)
+		app.EndBlock(abci.RequestEndBlock{Height: header.Height})
+		app.Commit()
+	})
+}
+
+func checkSavingsVersions(t *testing.T, app *App, ctx sdk.Context, plan upgrade.Plan, handler upgrade.UpgradeHandler) {
+	t.Helper()
+	versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
+	for _, name := range []string{bep3.ModuleName, committee.ModuleName, swap.ModuleName,
+		earn.ModuleName, savings.ModuleName, hard.ModuleName} {
+		trial, _ := ctx.CacheContext()
+		invalid := maps.Clone(versions)
+		delete(invalid, name)
+		_, err := handler(trial, plan, invalid)
+		require.ErrorContains(t, err, "unexpected "+name+" consensus version 0")
+		invalid[name] = app.mm.GetVersionMap()[name] + 1
+		_, err = handler(trial, plan, invalid)
+		require.ErrorContains(t, err, "unexpected "+name+" consensus version")
+		require.Empty(t, trial.EventManager().Events())
+	}
+}
+
+// The vote counts only the opening wallet balance, before either return.
+func checkSavingsOrder(t *testing.T, app *App, block []abci.Event, id uint64, weight sdk.Coin) {
+	t.Helper()
+	var events []string
+	for _, ev := range block {
+		switch ev.Type {
+		case committee.EventTypeProposalClose:
+			attr, ok := sdk.Event(ev).GetAttribute(committee.AttributeKeyProposalTally)
+			require.True(t, ok)
+			var tally committee.QueryTallyResponse
+			require.NoError(t, app.appCodec.UnmarshalJSON([]byte(attr.Value), &tally))
+			require.Equal(t, id, tally.ProposalID)
+			require.Equal(t, sdk.NewDecFromInt(weight.Amount), tally.YesVotes)
+			events = append(events, ev.Type)
+		case swapsettlement.EventPositionSettled:
+			require.NotEmpty(t, events)
+			require.Equal(t, committee.EventTypeProposalClose, events[0])
+		case swapsettlement.EventPoolSettled,
+			settlement.EventPositionSettled, settlement.EventVaultSettled, settlement.EventDepositSettled, repairSummaryEvent:
+			events = append(events, ev.Type)
+		}
+	}
+	require.Equal(t, []string{
+		committee.EventTypeProposalClose,
+		swapsettlement.EventPoolSettled, swapsettlement.EventPoolSettled,
+		swapsettlement.EventPoolSettled, swapsettlement.EventPoolSettled,
+		settlement.EventPositionSettled, settlement.EventPositionSettled,
+		settlement.EventVaultSettled, settlement.EventDepositSettled, repairSummaryEvent,
+	}, events)
+}
+
+func checkSavingsInvariants(t *testing.T, app *App, ctx sdk.Context) {
+	t.Helper()
+	for _, check := range []sdk.Invariant{
+		earnkeeper.AllInvariants(app.earnKeeper), savingskeeper.AllInvariants(app.savingsKeeper),
+	} {
+		msg, broken := check(ctx)
+		require.False(t, broken, msg)
+	}
+}
+
+// Savings and a direct depositor can hold the same validator token.
+// Verify the native holder index when a conversion is enabled and part
+// or all of the balance must stay under Earn.
+func TestV029SavingsConversion(t *testing.T) {
+	genesis := internalTestnetGenesis(t)
+	run := newProtocolAppRunner(t, genesis.ChainID, MakeEncodingConfig())
+	run(func(app *App) {
+		header, votes := initInternalTestnet(t, app, genesis)
+		ctx := nextProtocolBlock(t, app, &header, votes)
+		owner := sdk.AccAddress("conversion recipient")
+		app.accountKeeper.SetAccount(ctx, app.accountKeeper.NewAccountWithAddress(ctx, owner))
+		depositor := app.accountKeeper.GetModuleAccount(ctx, earn.ModuleName).GetAddress()
+		sender := app.accountKeeper.GetModuleAddress(savings.ModuleName)
+		val, ok := app.stakingKeeper.GetValidatorByConsAddr(ctx, votes[0].Validator.Address)
+		require.True(t, ok)
+		denom := app.liquidKeeper.GetLiquidStakingTokenDenom(val.GetOperator())
+		const total = 46
+		seedLiquidDelegation(t, app, ctx, val, total)
+		k := app.evmutilKeeper
+		contract, err := k.DeployTestMintableERC20Contract(ctx, denom, "TEST", 6)
+		require.NoError(t, err)
+		pairs := k.GetParams(ctx)
+		pairs.EnabledConversionPairs = evmutil.NewConversionPairs(evmutil.NewConversionPair(contract, denom))
+		k.SetParams(ctx, pairs)
+		module := evmutil.NewInternalEVMAddress(evmutil.ModuleEVMAddress)
+		require.NoError(t, k.MintERC20(ctx, contract, module, big.NewInt(total)))
+		funds := TestApp{App: *app}
+		coins := func(n int64) sdk.Coins { return sdk.NewCoins(sdk.NewInt64Coin(denom, n)) }
+		require.NoError(t, funds.FundModuleAccount(ctx, savings.ModuleName, coins(total)))
+		for _, n := range []int64{0, 9, total} {
+			before, _ := ctx.CacheContext()
+			direct, retained := coins(n), coins(total-n)
+			if !direct.Empty() {
+				app.savingsKeeper.SetDeposit(before, savings.NewDeposit(owner, direct))
+			}
+			if !retained.Empty() {
+				app.savingsKeeper.SetDeposit(before, savings.NewDeposit(depositor, retained))
+			}
+			after, _ := before.CacheContext()
+			require.NoError(t, savingsSettlement(app).Settle(after, retained))
+			require.Equal(t, retained.String(), app.bankKeeper.GetAllBalances(after, sender).String())
+			require.Equal(t, direct.String(), app.bankKeeper.GetAllBalances(after, owner).String())
+			checkConversionReturns(t, app, before, after, sender, map[string]sdk.Coins{owner.String(): direct}, []string{denom})
+		}
+	})
+}
