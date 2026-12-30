@@ -162,6 +162,12 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, wantCustody, custody, "bKAVA custody at %d", req.Header.Height)
 		require.Equal(t, wantOwners, readBKAVAOwners(t, app, ctx, custody))
+		if upgrading {
+			// Quote the opening allocation using post-repair validator rates.
+			q := quoteEarnBKAVA(t, app, ctx, wantEarn)
+			fmt.Printf("quote earn height=%d positions=%d with_wallet=%d below_floor=%d below_allocation=%d sha256=%x\n",
+				plan.Height, q.positions, q.withWallet, q.belowFloor, q.belowAllocation, q.digest)
+		}
 		fmt.Printf("bKAVA custody unchanged, backing covered height=%d\n", req.Header.Height)
 		require.Equal(t, plan.Height, app.upgradeKeeper.GetDoneHeight(ctx, plan.Name))
 		_, found = app.upgradeKeeper.GetUpgradePlan(ctx)
@@ -256,6 +262,21 @@ func logEarnCustody(height int64, inv earnInventory) {
 			fmt.Printf(" assets=%s floored=%s rounding=%s", assets, v.floored, assets.Sub(v.floored))
 		}
 		fmt.Println()
+	}
+	// Include every position in raw address order without printing accounts.
+	for _, denom := range slices.Sorted(maps.Keys(inv.allocations)) {
+		rows := inv.allocations[denom]
+		assets := inv.saved.AmountOf(denom)
+		digest := sha256.New()
+		var zero int
+		for _, row := range rows {
+			fmt.Fprintf(digest, "%s %x %s %s\n", denom, row.Owner.Bytes(), row.Shares.Amount, row.Amount.Amount)
+			if row.Amount.IsZero() {
+				zero++
+			}
+		}
+		fmt.Printf("allocation earn height=%d denom=%s owners=%d assets=%s extra=%s zero=%d sha256=%x\n",
+			height, denom, len(rows), assets, assets.Sub(inv.vaults[denom].floored), zero, digest.Sum(nil))
 	}
 }
 

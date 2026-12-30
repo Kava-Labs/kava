@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protowire"
 
+	"github.com/kava-labs/kava/x/earn/settlement"
 	earn "github.com/kava-labs/kava/x/earn/types"
 	hard "github.com/kava-labs/kava/x/hard/types"
 	savings "github.com/kava-labs/kava/x/savings/types"
@@ -32,6 +33,7 @@ type earnInventory struct {
 	bank, direct, saved, unmatched sdk.Coins
 	earnBank, hardSupply           sdk.Coins
 	vaults                         map[string]*earnVault
+	allocations                    map[string][]settlement.Allocation
 	recipients                     map[string]earnRecipient
 	ownerDigest                    []byte
 }
@@ -71,10 +73,11 @@ func readEarnCustody(app *App, ctx sdk.Context) (earnInventory, error) {
 	saver := app.accountKeeper.GetModuleAddress(savings.ModuleName)
 	depositor := app.accountKeeper.GetModuleAddress(earn.ModuleName)
 	inv := earnInventory{
-		bank:       app.bankKeeper.GetAllBalances(ctx, saver),
-		earnBank:   app.bankKeeper.GetAllBalances(ctx, depositor),
-		vaults:     make(map[string]*earnVault),
-		recipients: make(map[string]earnRecipient),
+		bank:        app.bankKeeper.GetAllBalances(ctx, saver),
+		earnBank:    app.bankKeeper.GetAllBalances(ctx, depositor),
+		vaults:      make(map[string]*earnVault),
+		allocations: make(map[string][]settlement.Allocation),
+		recipients:  make(map[string]earnRecipient),
 	}
 	// GetModuleAccount would create a missing account. Earn may never
 	// have been used on an empty chain.
@@ -196,6 +199,7 @@ func (inv *earnInventory) readShares(app *App, ctx sdk.Context, digest hash.Hash
 	it := store.Iterator(nil, nil)
 	defer it.Close()
 	remaining := make(map[string]sdk.Dec)
+	positions := make(map[string][]settlement.Position)
 	for denom, v := range inv.vaults {
 		remaining[denom] = v.shares
 	}
@@ -221,6 +225,7 @@ func (inv *earnInventory) readShares(app *App, ctx sdk.Context, digest hash.Hash
 			// or a mispriced position can leave a vault's totals unchanged.
 			quote := "deferred"
 			if v.strategy == earn.STRATEGY_TYPE_SAVINGS {
+				positions[s.Denom] = append(positions[s.Denom], settlement.Position{Owner: r.Depositor, Shares: s})
 				value := floorVaultAssets(inv.saved.AmountOf(s.Denom), s.Amount, v.shares)
 				v.floored = v.floored.Add(value)
 				quote = value.String()
@@ -231,6 +236,11 @@ func (inv *earnInventory) readShares(app *App, ctx sdk.Context, digest hash.Hash
 	for _, denom := range slices.Sorted(maps.Keys(remaining)) {
 		if !remaining[denom].IsZero() {
 			return fmt.Errorf("unowned Earn shares for %s: %s", denom, remaining[denom])
+		}
+		if inv.vaults[denom].strategy == earn.STRATEGY_TYPE_SAVINGS {
+			if err := inv.allocateVault(denom, positions[denom]); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -304,18 +314,32 @@ func TestEarnCustody(t *testing.T) {
 			owners: 2, floored: sdk.NewInt(6)}, inv.vaults[denom])
 		require.Equal(t, &earnVault{strategy: earn.STRATEGY_TYPE_HARD, shares: sdk.NewDec(5_000_000),
 			owners: 1, floored: sdk.ZeroInt()}, inv.vaults["usdx"])
+		// Only the seven saved units back these two positions. Exclude
+		// direct deposits, unmatched BNB, idle Earn funds and HARD.
+		require.Len(t, inv.allocations, 1)
+		rows := inv.allocations[denom]
+		require.Len(t, rows, 2)
+		require.Equal(t, alice, rows[0].Owner)
+		require.Equal(t, ukava(6), rows[0].Amount)
+		require.Equal(t, bob, rows[1].Owner)
+		require.Equal(t, ukava(1), rows[1].Amount)
 
 		swapped, _ := ctx.CacheContext()
 		setShares(swapped, "0.5", "2.5")
 		other := mustReadEarnCustody(t, app, swapped)
 		require.Equal(t, inv.vaults, other.vaults)
 		require.NotEqual(t, inv.ownerDigest, other.ownerDigest)
+		require.Equal(t, ukava(1), other.allocations[denom][0].Amount)
+		require.Equal(t, ukava(6), other.allocations[denom][1].Amount)
 
 		// A positive position with a zero floor still has an owner.
 		setShares(swapped, "2.99", "0.01")
 		tiny := mustReadEarnCustody(t, app, swapped)
 		require.Equal(t, inv.vaults, tiny.vaults)
 		require.NotEqual(t, inv.ownerDigest, tiny.ownerDigest)
+		require.Equal(t, ukava(7), tiny.allocations[denom][0].Amount)
+		require.Equal(t, bob, tiny.allocations[denom][1].Owner)
+		require.True(t, tiny.allocations[denom][1].Amount.IsZero())
 		require.Equal(t, inv, mustReadEarnCustody(t, app, ctx))
 	})
 }
