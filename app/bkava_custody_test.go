@@ -59,7 +59,7 @@ func TestBKAVACustody(t *testing.T) {
 			funds := TestApp{App: *app}
 			seedLiquidDelegation(t, app, cache, val, 9)
 			require.NoError(t, funds.FundModuleAccount(cache, savings.ModuleAccountName, sdk.NewCoins(coin)))
-			earnAddr := app.accountKeeper.GetModuleAddress(earn.ModuleName)
+			earnAddr := app.accountKeeper.GetModuleAccount(cache, earn.ModuleName).GetAddress()
 			app.savingsKeeper.SetDeposit(cache, savings.NewDeposit(earnAddr, sdk.NewCoins(f.coin(15), coin)))
 
 			inv, err := readBKAVACustody(app, cache)
@@ -74,6 +74,12 @@ func TestBKAVACustody(t *testing.T) {
 			require.Equal(t, sdk.NewDec(9), inv.byDenom[denom].delegated)
 			require.Equal(t, sdk.ZeroInt(), inv.byDenom[denom].uncovered())
 
+			// The full inventory must agree with the validator-specific check.
+			all := mustReadEarnCustody(t, app, cache)
+			require.Equal(t, sdk.NewCoins(coin), all.unmatched)
+			require.Equal(t, sdk.NewCoins(f.coin(4)), all.direct)
+			require.Equal(t, inv.byDenom[f.denom].floored, all.vaults[f.denom].floored)
+
 			// One owner may have shares in both vaults.
 			alice, found := app.earnKeeper.GetVaultShareRecord(cache, f.alice.addr)
 			require.True(t, found)
@@ -85,6 +91,7 @@ func TestBKAVACustody(t *testing.T) {
 			require.Equal(t, 2, mixed.owners)
 			require.Equal(t, 1, mixed.byDenom[denom].owners)
 			require.Equal(t, coin.Amount, mixed.byDenom[denom].floored)
+			require.Empty(t, mustReadEarnCustody(t, app, cache).unmatched)
 		})
 
 		t.Run("detect changed owner with identical balances", func(t *testing.T) {
@@ -297,7 +304,7 @@ func (inv *bkavaInventory) readDeposits(app *App, ctx sdk.Context) {
 			row := inv.row(s.Denom)
 			row.owners++
 			// Floor each owner's fraction independently against the same backing.
-			value := s.Amount.MulInt(row.earn).QuoTruncate(row.vaultShares).TruncateInt()
+			value := floorVaultAssets(row.earn, s.Amount, row.vaultShares)
 			row.floored = row.floored.Add(value)
 			fmt.Fprintf(digest, "earn %x %s %s\n", record.Depositor.Bytes(), s.Denom, s.Amount)
 		}
