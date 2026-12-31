@@ -48,7 +48,9 @@ func retiredSigningURLs() []string {
 // Run the unchanged payout on a discarded copy of the prior commit with the
 // next block's exact timestamp. Distribution consumes the fee collector later
 // in BeginBlock, so check the transfer itself as well as the committed state.
-func expectRewardBlock(t *testing.T, app *App, before sdk.Context) func(sdk.Context, []abci.Event) {
+func expectRewardBlock(
+	t *testing.T, app *App, before sdk.Context, endCredits map[string]sdk.Coins,
+) func(sdk.Context, []abci.Event) {
 	t.Helper()
 	address := app.accountKeeper.GetModuleAddress
 	collector := address(authtypes.FeeCollectorName)
@@ -62,14 +64,51 @@ func expectRewardBlock(t *testing.T, app *App, before sdk.Context) func(sdk.Cont
 	ref, _ := before.CacheContext()
 	ck.PayoutAccumulatedStakingRewards(ref)
 	payout := bk.GetBalance(ref, collector, denom).Sub(bk.GetBalance(before, collector, denom))
-	wantPool := bk.GetAllBalances(ref, pool)
+	// A prior unbonding or a final commission can pay these accounts in
+	// EndBlock, too late to fund this block's staking payout.
+	wantPool := bk.GetAllBalances(ref, pool).Add(endCredits[community.ModuleName]...)
 	wantState := ck.GetStakingRewardsState(ref)
 	wantParams, ok := ck.GetParams(before)
 	require.True(t, ok)
 	wantSupply := bk.GetSupply(before, denom)
-	wantDist, wantFund := bk.GetAllBalances(before, dist), bk.GetAllBalances(before, fund)
+	wantDist := bk.GetAllBalances(before, dist).Add(endCredits[kavadist.KavaDistMacc]...)
+	wantFund := bk.GetAllBalances(before, fund).Add(endCredits[kavadist.FundModuleAccount]...)
 	wantMint, wantTax := app.mintKeeper.GetParams(before), app.distrKeeper.GetCommunityTax(before)
 
+	checkAccounts := expectRewardAccounts(t, app, before)
+	return func(ctx sdk.Context, events []abci.Event) {
+		t.Helper()
+		actual, found := ck.GetParams(ctx)
+		require.True(t, found)
+		require.Equal(t, wantParams, actual)
+		params := ctx.KVStore(app.keys[community.StoreKey]).Get(community.ParamsKey)
+		require.Equal(t, app.appCodec.MustMarshal(&wantParams), params)
+		state := ck.GetStakingRewardsState(ctx)
+		require.Equal(t, wantState, state)
+		require.Equal(t, wantPool, bk.GetAllBalances(ctx, pool))
+		require.Equal(t, wantDist, bk.GetAllBalances(ctx, dist))
+		require.Equal(t, wantFund, bk.GetAllBalances(ctx, fund))
+		require.Equal(t, wantSupply, bk.GetSupply(ctx, denom))
+		require.Equal(t, wantTax, app.distrKeeper.GetCommunityTax(ctx))
+		require.Equal(t, wantMint, app.mintKeeper.GetParams(ctx))
+		checkAccounts(ctx)
+
+		paid, transferred := rewardEvents(t, app, events)
+		var expected []string
+		if !payout.IsZero() {
+			expected = []string{payout.String()}
+		}
+		require.Equal(t, expected, paid)
+		require.Equal(t, expected, transferred)
+		fmt.Printf("reward height=%d paid=%v transfer=%v rate=%s time=%s carry=%s supply=%s kavadist=%s "+
+			"kava-fund=%s community=%s\n", ctx.BlockHeight(), paid, transferred, actual.StakingRewardsPerSecond,
+			state.LastAccumulationTime.Format(time.RFC3339Nano), state.LastTruncationError, wantSupply,
+			wantDist, wantFund, wantPool)
+	}
+}
+
+func expectRewardAccounts(t *testing.T, app *App, before sdk.Context) func(sdk.Context) {
+	t.Helper()
 	// Preserve the order and full signing schema of every unrelated EIP-712 message.
 	wantEVM := app.evmKeeper.GetParams(before)
 	allowed := wantEVM.EIP712AllowedMsgs
@@ -87,44 +126,19 @@ func expectRewardBlock(t *testing.T, app *App, before sdk.Context) func(sdk.Cont
 
 	// The upgrade must preserve the Liquid account and its number, including
 	// the case where a chain has never created one.
-	backer := address(liquid.ModuleAccountName)
+	backer := app.accountKeeper.GetModuleAddress(liquid.ModuleAccountName)
 	wantLiquid := app.accountKeeper.GetAccount(before, backer)
 	if wantLiquid != nil {
 		wantLiquid.(*authtypes.ModuleAccount).Permissions = []string{authtypes.Burner}
 	}
 
-	return func(ctx sdk.Context, events []abci.Event) {
+	return func(ctx sdk.Context) {
 		t.Helper()
-		actual, found := ck.GetParams(ctx)
-		require.True(t, found)
-		require.Equal(t, wantParams, actual)
-		params := ctx.KVStore(app.keys[community.StoreKey]).Get(community.ParamsKey)
-		require.Equal(t, app.appCodec.MustMarshal(&wantParams), params)
-		state := ck.GetStakingRewardsState(ctx)
-		require.Equal(t, wantState, state)
-		require.Equal(t, wantPool, bk.GetAllBalances(ctx, pool))
-		require.Equal(t, wantDist, bk.GetAllBalances(ctx, dist))
-		require.Equal(t, wantFund, bk.GetAllBalances(ctx, fund))
-		require.Equal(t, wantSupply, bk.GetSupply(ctx, denom))
-		require.Equal(t, wantTax, app.distrKeeper.GetCommunityTax(ctx))
-		require.Equal(t, wantMint, app.mintKeeper.GetParams(ctx))
 		requireRetiredKavaDist(t, app, ctx)
 		requireRetiredIncentive(t, app, ctx)
 		requireRetiredSubspace(t, app, ctx, savings.ModuleName)
 		require.Equal(t, wantLiquid, app.accountKeeper.GetAccount(ctx, backer))
 		require.Equal(t, wantEVM, app.evmKeeper.GetParams(ctx))
-
-		paid, transferred := rewardEvents(t, app, events)
-		var expected []string
-		if !payout.IsZero() {
-			expected = []string{payout.String()}
-		}
-		require.Equal(t, expected, paid)
-		require.Equal(t, expected, transferred)
-		fmt.Printf("reward height=%d paid=%v transfer=%v rate=%s time=%s carry=%s supply=%s kavadist=%s "+
-			"kava-fund=%s community=%s\n", ctx.BlockHeight(), paid, transferred, actual.StakingRewardsPerSecond,
-			state.LastAccumulationTime.Format(time.RFC3339Nano), state.LastTruncationError, wantSupply,
-			wantDist, wantFund, wantPool)
 	}
 }
 
@@ -296,7 +310,7 @@ func TestV029RewardRetirement(t *testing.T) {
 	calls := registerRehearsalUpgrade(app, plan.Name)
 	header.Height++
 	header.Time = start.Add(time.Second)
-	check := expectRewardBlock(t, app, app.NewContext(true, header))
+	check := expectRewardBlock(t, app, app.NewContext(true, header), nil)
 	events := app.BeginBlock(abci.RequestBeginBlock{Header: header}).Events
 	app.EndBlock(abci.RequestEndBlock{Height: header.Height})
 	app.Commit()

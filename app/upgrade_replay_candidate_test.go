@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	abci "github.com/cometbft/cometbft/abci/types"
 	cmtjson "github.com/cometbft/cometbft/libs/json"
 	"github.com/cometbft/cometbft/state"
 	cmt "github.com/cometbft/cometbft/types"
@@ -35,8 +34,7 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 	fmt.Printf("phase=%s revision=%s go=%s\n", phase, version.Commit, runtime.Version())
 	r := readReplay(t)
 	var calls int
-	var steps []expectedRepair
-	var receipts []abci.Event
+	var checkBacking func(sdk.Context)
 	var wantSwap swapInventory
 	var wantEarn earnInventory
 	app := openReplayApp(t, home, func(app *App) {
@@ -48,13 +46,12 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 			require.Equal(t, wantSwap, mustReadSwapCustody(t, app, opening))
 			require.Equal(t, wantEarn, mustReadEarnCustody(t, app, opening))
 			checkCommittees := expectMemberCommittees(t, app, ctx)
-			check := checkRepairAccounting(t, app, ctx, steps)
 			start := ctx.GasMeter().GasConsumed()
 			versions, err := app.runV029Upgrade(ctx, from, replayRewardFunding())
 			require.NoError(t, err)
 			fmt.Printf("upgrade height=%d gas=%d\n", ctx.BlockHeight(), ctx.GasMeter().GasConsumed()-start)
 			checkCommittees()
-			receipts = check()
+			checkBacking(opening)
 			return versions, nil
 		})
 	})
@@ -118,15 +115,40 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 	}
 	wantCustody, err := readBKAVACustody(app, before)
 	require.NoError(t, err)
-	steps = expectRepairedCustody(t, app, before, wantCustody)
-	checkReturns := expectSettledReturns(t, app, before, returns, saved, wantBEP3, wantCustody.afterSavings())
+	// Recreate the upgrade's time and height from U-1 on both process starts.
+	// Account for residual transfers, burns and staking hooks separately from
+	// the two sets of wallet credits, including any validator commission.
+	ref, _ := before.WithBlockHeader(*r.blocks[2].Block.Header.ToProto()).CacheContext()
+	wantCustody = wantCustody.afterSavings()
+	retired := projectSavingsResiduals(t, app, ref, wantEarn.unmatched, wantCustody)
+	steps := expectRepairedCustody(t, app, ref, wantCustody)
+	ref = ref.WithEventManager(sdk.NewEventManager())
+	checkBacking = projectBacking(t, app, ref, steps, retired)
+	receipts := sdk.MarkEventsToIndex(ref.EventManager().Events().ToABCIEvents(), nil)
+	// Old unbondings can credit a settlement wallet and update vesting
+	// in EndBlock. Project these credits separately from both payouts,
+	// including blocks preceding a restart.
+	wallets, _ := ref.CacheContext()
+	checkReturns := expectSettledReturns(t, app, before, wallets, returns, saved, wantBEP3, wantCustody)
+	projectEnd := func(i int) map[string]sdk.Coins {
+		wallets = wallets.WithBlockHeader(*r.blocks[i].Block.Header.ToProto())
+		credits := projectMaturities(t, app, wallets, retired)
+		if credits != nil {
+			checkReturns = expectSettledReturns(t, app, before, wallets, returns, saved, wantBEP3, wantCustody)
+		}
+		return credits
+	}
 	checkState := func(ctx sdk.Context) {
 		t.Helper()
-		checkSwapSettlement(t, app, before, ctx, wantSwap, returns, saved)
-		checkSavingsRecords(t, app, before, ctx, wantEarn)
+		checkSwapSettlement(t, app, wallets, ctx, wantSwap, returns, saved)
+		checkSavingsRecords(t, app, before, wallets, ctx, wantEarn)
 		checkReturns(ctx)
+		checkRetirements(t, app, ctx, ref, retired, false)
 	}
 	if phase == "restart" {
+		for i := 2; i < first; i++ {
+			projectEnd(i)
+		}
 		checkState(ctx)
 	}
 	for i := first; i <= last; i++ {
@@ -138,7 +160,14 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 				block.Height, []byte(r.blocks[i].Block.ValidatorsHash), s.Validators.Hash(), s.Validators.TotalVotingPower())
 		}
 		req := replayRequest(block, s.LastValidators)
-		checkRewards := expectRewardBlock(t, app, app.NewContext(true, req.Header))
+		upgrading := req.Header.Height == plan.Height
+		rewards := app.NewContext(true, req.Header)
+		if upgrading {
+			// The capped payout uses Community's balance after in-kind
+			// transfers and hook rewards. Unbonding principal is still pending.
+			rewards = ref
+		}
+		checkRewards := expectRewardBlock(t, app, rewards, projectEnd(i))
 		begin := time.Now()
 		result := app.BeginBlock(req)
 		elapsed := time.Since(begin)
@@ -148,19 +177,20 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 		require.NoError(t, err)
 		fmt.Printf("begin_response height=%d sha256=%x\n", req.Header.Height, sha256.Sum256(encoded))
 		events := result.Events
-		upgrading := req.Header.Height == plan.Height
 		swapStart, paid := returns.checkEvents(t, events, upgrading)
-		savingsStart, credits := saved.checkEvents(t, events, upgrading)
+		savingsStart, credits, residualStart := saved.checkEvents(t, events, upgrading)
 		if upgrading {
 			if len(paid) > 0 && len(credits) > 0 {
 				require.Equal(t, swapStart+len(paid), savingsStart, "Savings must immediately follow Swap")
+			}
+			if residualStart >= 0 && len(paid) > 0 {
+				require.GreaterOrEqual(t, residualStart, swapStart+len(paid))
 			}
 			logSwapEvents(plan.Height, paid)
 			logSavingsEvents(plan.Height, credits, saved, wantEarn)
 		}
 		require.Equal(t, wantCalls, calls)
-		checkRepairEvents(t, app, req.Header.Height, receipts, events)
-		receipts = nil
+		checkRepairEvents(t, app, req.Header.Height, receipts, events, upgrading)
 		s.LastResultsHash = cmt.NewResults(nil).Hash()
 		commitReplayBlock(t, app, home, block, &s)
 		ctx = app.NewContext(true, req.Header)

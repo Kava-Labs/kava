@@ -6,13 +6,18 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
+	auth "github.com/cosmos/cosmos-sdk/x/auth/types"
+	bank "github.com/cosmos/cosmos-sdk/x/bank/types"
+	dist "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	paramtypes "github.com/cosmos/cosmos-sdk/x/params/types"
+	staking "github.com/cosmos/cosmos-sdk/x/staking/types"
 	evmtypes "github.com/evmos/ethermint/x/evm/types"
 
 	bep3v2 "github.com/kava-labs/kava/x/bep3/migrations/v2"
 	bep3 "github.com/kava-labs/kava/x/bep3/types"
 	"github.com/kava-labs/kava/x/committee"
 	committeetypes "github.com/kava-labs/kava/x/committee/types"
+	community "github.com/kava-labs/kava/x/community/types"
 	earnsettlement "github.com/kava-labs/kava/x/earn/settlement"
 	earn "github.com/kava-labs/kava/x/earn/types"
 	hard "github.com/kava-labs/kava/x/hard/types"
@@ -38,8 +43,19 @@ func (app *App) runV029Upgrade(
 	if err != nil {
 		return nil, err
 	}
+	// Burn only unmatched coins before pricing the repair. Reward funding
+	// covers surviving holders and cannot include later retirement rewards.
+	burns, err := app.retireSavingsDeposit(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("retire Savings deposit: %w", err)
+	}
 	if err := app.repairBKAVABacking(ctx, backer, opening, funding); err != nil {
 		return nil, fmt.Errorf("repair bKAVA backing: %w", err)
+	}
+	for _, burn := range burns {
+		if err := app.unbondSavingsBacking(ctx, burn); err != nil {
+			return nil, fmt.Errorf("release %s backing: %w", burn.coin.Denom, err)
+		}
 	}
 	commit()
 	return versions, nil
@@ -56,7 +72,8 @@ func (app *App) migrateV029(ctx sdk.Context, from module.VersionMap) (module.Ver
 		return nil, fmt.Errorf("unexpected Committee consensus version %d", v)
 	}
 	current := app.mm.GetVersionMap()
-	for _, name := range []string{earn.ModuleName, savings.ModuleName, hard.ModuleName, liquid.ModuleName} {
+	for _, name := range []string{earn.ModuleName, savings.ModuleName, hard.ModuleName, liquid.ModuleName,
+		community.ModuleName, auth.ModuleName, bank.ModuleName, staking.ModuleName, dist.ModuleName} {
 		if v := from[name]; v == 0 || v > current[name] {
 			return nil, fmt.Errorf("unexpected %s consensus version %d", name, v)
 		}

@@ -11,13 +11,17 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	auth "github.com/cosmos/cosmos-sdk/x/auth/types"
 	vesting "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
+	bank "github.com/cosmos/cosmos-sdk/x/bank/types"
+	dist "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	legacygov "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
 	params "github.com/cosmos/cosmos-sdk/x/params/types"
+	staking "github.com/cosmos/cosmos-sdk/x/staking/types"
 	upgrade "github.com/cosmos/cosmos-sdk/x/upgrade/types"
 	"github.com/stretchr/testify/require"
 
 	bep3 "github.com/kava-labs/kava/x/bep3/types"
 	committee "github.com/kava-labs/kava/x/committee/types"
+	community "github.com/kava-labs/kava/x/community/types"
 	earnkeeper "github.com/kava-labs/kava/x/earn/keeper"
 	"github.com/kava-labs/kava/x/earn/settlement"
 	earn "github.com/kava-labs/kava/x/earn/types"
@@ -33,7 +37,7 @@ import (
 
 // Alice receives ukava from Swap, direct Savings and Earn. She also holds
 // locked ukava, bKAVA and a HARD claim. The second validator's
-// bKAVA belongs to no active vault and must stay in Savings under Earn.
+// bKAVA has no active vault and releases its backing to Community.
 func TestV029SavingsSettlement(t *testing.T) {
 	genesis := internalTestnetGenesis(t)
 	config := MakeEncodingConfig()
@@ -42,7 +46,7 @@ func TestV029SavingsSettlement(t *testing.T) {
 	var votes []abci.VoteInfo
 	var plan upgrade.Plan
 	var f bkavaFixture
-	var retained sdk.Coins
+	var residualVal sdk.ValAddress
 	var lent hard.Deposit
 	var funding liquidRewardFunding
 	var pools swapReturns
@@ -69,8 +73,15 @@ func TestV029SavingsSettlement(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, sdk.ZeroInt(), custody.byDenom[f.denom].uncovered())
 		inv := mustReadEarnCustody(t, app, ctx)
-		require.Equal(t, retained, inv.unmatched)
-		require.Equal(t, retained, inv.bank)
+		require.Empty(t, inv.unmatched)
+		require.Empty(t, inv.bank)
+		denom := app.liquidKeeper.GetLiquidStakingTokenDenom(residualVal)
+		require.True(t, app.bankKeeper.GetSupply(ctx, denom).IsZero())
+		pool := app.accountKeeper.GetModuleAddress(community.ModuleName)
+		queued, ok := app.stakingKeeper.GetUnbondingDelegation(ctx, pool, residualVal)
+		require.True(t, ok)
+		require.Len(t, queued.Entries, 1)
+		require.Equal(t, sdk.NewInt(1_000_000), queued.Entries[0].Balance)
 		require.Empty(t, inv.direct)
 		require.Len(t, inv.vaults, 1)
 		stored, found := app.hardKeeper.GetDeposit(ctx, lent.Depositor)
@@ -79,10 +90,10 @@ func TestV029SavingsSettlement(t *testing.T) {
 		queries := savingskeeper.NewQueryServerImpl(app.savingsKeeper)
 		deposits, err := queries.Deposits(sdk.WrapSDKContext(ctx), &savings.QueryDepositsRequest{})
 		require.NoError(t, err)
-		require.Equal(t, savings.Deposits{savings.NewDeposit(lent.Depositor, retained)}, deposits.Deposits)
+		require.Empty(t, deposits.Deposits)
 		supply, err := queries.TotalSupply(sdk.WrapSDKContext(ctx), &savings.QueryTotalSupplyRequest{})
 		require.NoError(t, err)
-		require.Equal(t, sdk.NewCoins(sdk.NewInt64Coin("bkava", 1_000_000)), supply.Result)
+		require.Empty(t, supply.Result)
 		share, err := earnkeeper.NewQueryServerImpl(app.earnKeeper).Deposits(sdk.WrapSDKContext(ctx),
 			&earn.QueryDepositsRequest{Depositor: f.alice.addr.String()})
 		require.NoError(t, err)
@@ -101,12 +112,13 @@ func TestV029SavingsSettlement(t *testing.T) {
 		other, ok := app.stakingKeeper.GetValidatorByConsAddr(ctx, votes[1].Validator.Address)
 		require.True(t, ok)
 		seedLiquidDelegation(t, app, ctx, other, 1_000_000)
-		retained = sdk.NewCoins(sdk.NewInt64Coin(app.liquidKeeper.GetLiquidStakingTokenDenom(other.GetOperator()), 1_000_000))
-		require.NoError(t, funds.FundModuleAccount(ctx, savings.ModuleName, retained))
+		residualVal = other.GetOperator()
+		residual := sdk.NewCoins(sdk.NewInt64Coin(app.liquidKeeper.GetLiquidStakingTokenDenom(residualVal), 1_000_000))
+		require.NoError(t, funds.FundModuleAccount(ctx, savings.ModuleName, residual))
 		addr := app.accountKeeper.GetModuleAddress(earn.ModuleName)
 		require.NoError(t, funds.FundModuleAccount(ctx, savings.ModuleName, sdk.NewCoins(ukava(300_000))))
 		app.savingsKeeper.SetDeposit(ctx, savings.NewDeposit(f.alice.addr, sdk.NewCoins(f.coin(4), ukava(100_000))))
-		app.savingsKeeper.SetDeposit(ctx, savings.NewDeposit(addr, retained.Add(f.coin(15), ukava(200_000))))
+		app.savingsKeeper.SetDeposit(ctx, savings.NewDeposit(addr, residual.Add(f.coin(15), ukava(200_000))))
 		kavaVault := earn.NewVaultRecord("ukava", sdk.NewDec(200_000))
 		app.earnKeeper.SetVaultRecord(ctx, kavaVault)
 		coins := sdk.NewCoins(usdx(5_000_000))
@@ -171,8 +183,8 @@ func TestV029SavingsSettlement(t *testing.T) {
 		_, ok = app.committeeKeeper.GetVote(retry, id, f.alice.addr)
 		require.True(t, ok)
 		app.accountKeeper.SetModuleAccount(retry, account)
-		// Repeat on the same cache with insufficient funding for the last
-		// step. Every store must still match the original opening state.
+		// Repeat on the same cache with insufficient funding for the
+		// repair. Every store must still match the original opening state.
 		short := funding
 		short.rewardsUKava--
 		_, err = app.runV029Upgrade(retry, versions, short)
@@ -197,7 +209,8 @@ func TestV029SavingsSettlement(t *testing.T) {
 		header.Time = header.Time.Add(6 * time.Second)
 		result := app.BeginBlock(abci.RequestBeginBlock{Header: header, LastCommitInfo: abci.CommitInfo{Votes: votes}})
 		swapStart, swapped := pools.checkEvents(t, result.Events, true)
-		savingsStart, paid := saved.checkEvents(t, result.Events, true)
+		savingsStart, paid, burn := saved.checkEvents(t, result.Events, true)
+		require.GreaterOrEqual(t, burn, savingsStart+len(paid))
 		require.Equal(t, swapStart+len(swapped), savingsStart)
 		// Four Bank sends, four positions (including the zero), two vaults and one direct deposit.
 		require.Len(t, paid, 4*4+4+2+1)
@@ -272,11 +285,15 @@ func checkSavingsVersions(t *testing.T, app *App, ctx sdk.Context, funding liqui
 	t.Helper()
 	versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
 	for _, name := range []string{bep3.ModuleName, committee.ModuleName, swap.ModuleName,
-		earn.ModuleName, savings.ModuleName, hard.ModuleName, liquid.ModuleName} {
+		earn.ModuleName, savings.ModuleName, hard.ModuleName, liquid.ModuleName,
+		community.ModuleName, auth.ModuleName, bank.ModuleName, staking.ModuleName, dist.ModuleName} {
 		trial, _ := ctx.CacheContext()
 		invalid := maps.Clone(versions)
 		delete(invalid, name)
 		_, err := app.runV029Upgrade(trial, invalid, funding)
+		require.ErrorContains(t, err, "consensus version 0", name)
+		invalid[name] = 0
+		_, err = app.runV029Upgrade(trial, invalid, funding)
 		require.ErrorContains(t, err, "consensus version 0", name)
 		invalid[name] = app.mm.GetVersionMap()[name] + 1
 		_, err = app.runV029Upgrade(trial, invalid, funding)
@@ -310,7 +327,7 @@ func checkSavingsOrder(t *testing.T, app *App, block []abci.Event, id uint64, we
 			require.Equal(t, committee.EventTypeProposalClose, events[0])
 		case swapsettlement.EventPoolSettled,
 			settlement.EventPositionSettled, settlement.EventVaultSettled, settlement.EventDepositSettled,
-			repairEvent, repairSummaryEvent:
+			repairEvent, repairSummaryEvent, savingsBKAVARetired:
 			events = append(events, ev.Type)
 		}
 	}
@@ -320,7 +337,7 @@ func checkSavingsOrder(t *testing.T, app *App, block []abci.Event, id uint64, we
 		swapsettlement.EventPoolSettled, swapsettlement.EventPoolSettled,
 		settlement.EventPositionSettled, settlement.EventPositionSettled, settlement.EventPositionSettled,
 		settlement.EventVaultSettled, settlement.EventPositionSettled, settlement.EventVaultSettled,
-		settlement.EventDepositSettled, repairEvent, repairSummaryEvent,
+		settlement.EventDepositSettled, repairEvent, repairSummaryEvent, savingsBKAVARetired,
 	}, events)
 }
 
@@ -442,8 +459,8 @@ func TestV029SavingsAtCutoff(t *testing.T) {
 		app.Commit()
 		ctx = app.NewContext(true, header)
 		checkWallets(app, ctx)
-		require.Equal(t, savings.Deposits{savings.NewDeposit(depositor, sdk.NewCoins(ukava(1)))},
-			app.savingsKeeper.GetAllDeposits(ctx))
+		require.Empty(t, app.savingsKeeper.GetAllDeposits(ctx))
+		require.Empty(t, app.savingsKeeper.GetSavingsModuleAccountBalances(ctx))
 		remaining, found := app.hardKeeper.GetDeposit(ctx, depositor)
 		require.True(t, found)
 		require.Equal(t, lent, remaining)

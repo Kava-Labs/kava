@@ -2,12 +2,15 @@ package app
 
 import (
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	sdkmath "cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	"github.com/cosmos/cosmos-sdk/types/module"
 	auth "github.com/cosmos/cosmos-sdk/x/auth/types"
+	dist "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	staking "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	community "github.com/kava-labs/kava/x/community/types"
@@ -16,38 +19,10 @@ import (
 	savings "github.com/kava-labs/kava/x/savings/types"
 )
 
-// Test-only alternative to runV029Upgrade. Keep the release path unchanged
-// while measuring the effect of retiring the last Earn deposit in Savings.
-func (app *App) rehearseSavingsClosure(
-	ctx sdk.Context, from module.VersionMap, funding liquidRewardFunding,
-) (module.VersionMap, error) {
-	ctx, commit := ctx.CacheContext()
-	backer := app.accountKeeper.GetModuleAddress(liquid.ModuleName)
-	opening := app.bankKeeper.SpendableCoin(ctx, backer, "ukava")
-	versions, err := app.migrateV029(ctx, from)
-	if err != nil {
-		return nil, err
-	}
-
-	// Price against the original shares. Burn first so a historical
-	// shortfall on the unmatched portion never draws on reward funding.
-	burns, err := app.retireSavingsDeposit(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// Run the existing repair before any staking hooks can credit Liquid.
-	// No validator that needs a repair has shares available to unbond.
-	if err := app.repairBKAVABacking(ctx, backer, opening, funding); err != nil {
-		return nil, err
-	}
-	for _, burn := range burns {
-		if err := app.unbondSavingsBacking(ctx, burn); err != nil {
-			return nil, err
-		}
-	}
-	commit()
-	return versions, nil
-}
+const (
+	savingsResidualTransferred = "savings_residual_transferred"
+	savingsBKAVARetired        = "savings_bkava_retired"
+)
 
 type savingsBurn struct {
 	coin      sdk.Coin
@@ -55,21 +30,24 @@ type savingsBurn struct {
 	shares    sdk.Dec
 }
 
+// Settle has already reconciled every record and returned all active
+// positions. Only Earn's unmatched deposit can remain after migrations.
 func (app *App) retireSavingsDeposit(ctx sdk.Context) ([]savingsBurn, error) {
-	left, err := readEarnCustody(app, ctx)
-	if err != nil {
-		return nil, err
-	}
-	if !left.direct.Empty() || len(left.allocations) != 0 {
-		return nil, fmt.Errorf("unsettled Savings claims")
-	}
-	if left.unmatched.Empty() {
+	address := app.accountKeeper.GetModuleAddress
+	deposits := app.savingsKeeper.GetAllDeposits(ctx)
+	balances := app.bankKeeper.GetAllBalances(ctx, address(savings.ModuleName))
+	if len(deposits) == 0 && balances.Empty() {
 		return nil, nil
 	}
-	address := app.accountKeeper.GetModuleAddress
+	if len(deposits) != 1 || !deposits[0].Depositor.Equals(address(earn.ModuleName)) ||
+		!slices.EqualFunc(deposits[0].Amount, balances, func(x, y sdk.Coin) bool {
+			return x.Denom == y.Denom && x.Amount.Equal(y.Amount)
+		}) {
+		return nil, fmt.Errorf("unexpected residual Savings custody")
+	}
 	pool := address(community.ModuleName)
 	acc, ok := app.accountKeeper.GetAccount(ctx, pool).(*auth.ModuleAccount)
-	if !ok || acc.Name != community.ModuleName || acc.Validate() != nil || len(acc.Permissions) != 0 {
+	if !ok || acc == nil || acc.Name != community.ModuleName || acc.Validate() != nil || len(acc.Permissions) != 0 {
 		return nil, fmt.Errorf("invalid Community account")
 	}
 	// Validate even a denomination whose entire Bank supply will disappear.
@@ -78,14 +56,14 @@ func (app *App) retireSavingsDeposit(ctx sdk.Context) ([]savingsBurn, error) {
 	}
 	backer := address(liquid.ModuleName)
 	var burns []savingsBurn
-	for _, coin := range left.unmatched {
+	for _, coin := range deposits[0].Amount {
 		coins := sdk.NewCoins(coin)
-		if !isBKAVADenom(coin.Denom) {
+		if !strings.HasPrefix(coin.Denom, liquid.DefaultDerivativeDenom+liquid.DenomSeparator) {
 			err := app.bankKeeper.SendCoinsFromModuleToModule(ctx, savings.ModuleName, community.ModuleName, coins)
 			if err != nil {
 				return nil, fmt.Errorf("send residual to Community: %w", err)
 			}
-			ctx.EventManager().EmitEvent(sdk.NewEvent("savings_residual_transferred",
+			ctx.EventManager().EmitEvent(sdk.NewEvent(savingsResidualTransferred,
 				sdk.NewAttribute("sender", address(savings.ModuleName).String()),
 				sdk.NewAttribute("depositor", address(earn.ModuleName).String()),
 				sdk.NewAttribute("recipient", pool.String()),
@@ -112,8 +90,11 @@ func (app *App) retireSavingsDeposit(ctx sdk.Context) ([]savingsBurn, error) {
 		if err := app.bankKeeper.BurnCoins(ctx, liquid.ModuleName, coins); err != nil {
 			return nil, fmt.Errorf("burn residual: %w", err)
 		}
+		if !app.bankKeeper.GetSupply(ctx, coin.Denom).IsEqual(other) {
+			return nil, fmt.Errorf("unexpected supply after burning %s", coin)
+		}
 	}
-	app.savingsKeeper.DeleteDeposit(ctx, savings.NewDeposit(address(earn.ModuleName), left.unmatched))
+	app.savingsKeeper.DeleteDeposit(ctx, deposits[0])
 	return burns, nil
 }
 
@@ -123,16 +104,37 @@ func (app *App) unbondSavingsBacking(ctx sdk.Context, burn savingsBurn) error {
 	pool := app.accountKeeper.GetModuleAddress(community.ModuleName)
 	sk := app.stakingKeeper
 	val := burn.validator
+	var id uint64
 	amount := sdk.ZeroInt()
 	completion := ""
 	if burn.shares.IsPositive() {
+		before, _ := sk.GetUnbondingDelegation(ctx, pool, val)
+		if len(before.Entries) >= int(sk.MaxEntries(ctx)) {
+			return staking.ErrMaxUnbondingDelegationEntries
+		}
+		// SDK AddEntry merges on both height and deadline. Each payment
+		// needs a distinct entry and ID through slashing and maturity.
+		deadline := ctx.BlockTime().Add(sk.UnbondingTime(ctx))
+		for _, entry := range before.Entries {
+			if entry.CreationHeight == ctx.BlockHeight() && entry.CompletionTime.Equal(deadline) {
+				return fmt.Errorf("would merge Community unbonding for %s", val)
+			}
+		}
 		if err := app.moveResidualShares(ctx, val, burn.shares); err != nil {
 			return err
 		}
-		before, _ := sk.GetUnbondingDelegation(ctx, pool, val)
 		end, err := sk.Undelegate(ctx, pool, val, burn.shares)
 		if err != nil {
 			return fmt.Errorf("undelegate Community shares: %w", err)
+		}
+		// Removing the last delegation from an unbonded validator settles
+		// its commission. Staking only logs an error from the removal hook.
+		if _, found := sk.GetValidator(ctx, val); !found {
+			store := ctx.KVStore(app.keys[dist.StoreKey])
+			if store.Has(dist.GetValidatorOutstandingRewardsKey(val)) ||
+				store.Has(dist.GetValidatorAccumulatedCommissionKey(val)) {
+				return fmt.Errorf("unsettled rewards for removed validator %s", val)
+			}
 		}
 		after, found := sk.GetUnbondingDelegation(ctx, pool, val)
 		if !found || len(after.Entries) != len(before.Entries)+1 {
@@ -140,15 +142,20 @@ func (app *App) unbondSavingsBacking(ctx sdk.Context, burn savingsBurn) error {
 		}
 		// The SDK may queue zero whole ukava. Only the unmatched module
 		// balance takes this path. Wallet burns keep their existing guard.
-		amount = after.Entries[len(before.Entries)].Balance
+		entry := after.Entries[len(before.Entries)]
+		if entry.UnbondingId == 0 || entry.CreationHeight != ctx.BlockHeight() || !entry.CompletionTime.Equal(end) {
+			return fmt.Errorf("unexpected Community unbonding for %s", val)
+		}
+		id, amount = entry.UnbondingId, entry.Balance
 		completion = end.UTC().Format(time.RFC3339Nano)
 	}
-	ctx.EventManager().EmitEvent(sdk.NewEvent("savings_bkava_retired",
+	ctx.EventManager().EmitEvent(sdk.NewEvent(savingsBKAVARetired,
 		sdk.NewAttribute("validator", val.String()),
 		sdk.NewAttribute("burned", burn.coin.String()),
 		sdk.NewAttribute("shares", burn.shares.String()),
 		sdk.NewAttribute("recipient", pool.String()),
 		sdk.NewAttribute("pending_ukava", amount.String()),
+		sdk.NewAttribute("unbonding_id", strconv.FormatUint(id, 10)),
 		sdk.NewAttribute("completion_time", completion)))
 	return nil
 }
