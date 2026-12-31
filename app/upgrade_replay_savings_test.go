@@ -8,14 +8,12 @@ import (
 	"maps"
 	"runtime"
 	"slices"
-	"strconv"
 	"testing"
 	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
-	bank "github.com/cosmos/cosmos-sdk/x/bank/types"
 	"github.com/stretchr/testify/require"
 
 	"github.com/kava-labs/kava/x/earn/settlement"
@@ -43,7 +41,11 @@ func checkSavingsTrial(t *testing.T, app *App, ctx sdk.Context, from module.Vers
 	require.NoError(t, err)
 	gas := after.GasMeter().GasConsumed()
 	events := after.EventManager().Events()
-	result := checkSavingsEvents(t, app, before, opening, events)
+	result := expectedSavingsReturns(app, before, opening)
+	require.Len(t, events, len(result.events))
+	for i, want := range result.events {
+		require.Equal(t, want, events[i], "Savings event %d", i)
+	}
 	checkSavingsRecords(t, app, before, after, opening)
 	count, hash := result.checkBalances(t, app, before, after, opening.bank)
 	indexed := sdk.MarkEventsToIndex(events.ToABCIEvents(), nil)
@@ -57,65 +59,6 @@ func checkSavingsTrial(t *testing.T, app *App, ctx sdk.Context, from module.Vers
 		"events_sha256=%x receipts_sha256=%x retained_sha256=%x gas=%d elapsed_us=%d allocated_bytes=%d\n",
 		ctx.BlockHeight(), len(opening.allocations), result.positions, result.direct, result.sends, count, len(events), size,
 		savingsEventHash(events), hash, retained.Sum(nil), gas, elapsed.Microseconds(), end.TotalAlloc-start.TotalAlloc)
-}
-
-type savingsReturns struct {
-	wallets                  map[string]sdk.Coins // raw address bytes
-	positions, direct, sends int
-}
-
-// Reconstruct all expected events from the independently read opening records.
-// A positive payment emits four Bank events immediately before its receipt.
-func checkSavingsEvents(
-	t *testing.T, app *App, before sdk.Context, inv earnInventory, events sdk.Events,
-) savingsReturns {
-	t.Helper()
-	sender := app.accountKeeper.GetModuleAddress(savings.ModuleName)
-	depositor := app.accountKeeper.GetModuleAddress(earn.ModuleName)
-	r := savingsReturns{wallets: make(map[string]sdk.Coins)}
-	i := 0
-	next := func(want sdk.Event) {
-		t.Helper()
-		require.Less(t, i, len(events))
-		require.Equal(t, want, events[i], "Savings event %d", i)
-		i++
-	}
-	attr := sdk.NewAttribute
-	send := func(owner sdk.AccAddress, coins sdk.Coins) {
-		r.wallets[string(owner)] = r.wallets[string(owner)].Add(coins...)
-		if coins.Empty() {
-			return
-		}
-		next(bank.NewCoinSpentEvent(sender, coins))
-		next(bank.NewCoinReceivedEvent(owner, coins))
-		next(sdk.NewEvent(bank.EventTypeTransfer, attr("recipient", owner.String()),
-			attr("sender", sender.String()), attr("amount", coins.String())))
-		next(sdk.NewEvent(sdk.EventTypeMessage, attr("sender", sender.String())))
-		r.sends++
-	}
-	for _, denom := range slices.Sorted(maps.Keys(inv.allocations)) {
-		v := inv.vaults[denom]
-		for _, row := range inv.allocations[denom] {
-			send(row.Owner, sdk.NewCoins(row.Amount))
-			next(sdk.NewEvent(settlement.EventPositionSettled, attr("owner", row.Owner.String()),
-				attr("shares", row.Shares.Amount.String()), attr("amount", row.Amount.String())))
-			r.positions++
-		}
-		next(sdk.NewEvent(settlement.EventVaultSettled, attr("sender", sender.String()),
-			attr("depositor", depositor.String()), attr("assets", inv.saved.AmountOf(denom).String()+denom),
-			attr("total_shares", v.shares.String()), attr("positions", strconv.Itoa(v.owners))))
-	}
-	for _, d := range app.savingsKeeper.GetAllDeposits(before) {
-		if d.Depositor.Equals(depositor) {
-			continue
-		}
-		send(d.Depositor, d.Amount)
-		next(sdk.NewEvent(settlement.EventDepositSettled, attr("sender", sender.String()),
-			attr("depositor", d.Depositor.String()), attr("amount", d.Amount.String())))
-		r.direct++
-	}
-	require.Len(t, events, i)
-	return r
 }
 
 func savingsEventHash(events sdk.Events) []byte {
@@ -174,23 +117,13 @@ func (r savingsReturns) checkBalances(
 ) (int, []byte) {
 	t.Helper()
 	ref, _ := before.CacheContext()
-	h := sha256.New()
-	var receipts int
+	receipts, hash := expectWalletReturns(t, app, before, swapReturns{}, r)(app, after)
 	wallets := make(map[string]sdk.Coins)
 	for _, raw := range slices.Sorted(maps.Keys(r.wallets)) {
 		addr := sdk.AccAddress(raw)
 		coins := r.wallets[raw]
-		require.Equal(t, app.accountKeeper.GetAccount(before, addr), app.accountKeeper.GetAccount(after, addr))
-		start := app.bankKeeper.GetAllBalances(before, addr)
-		delta, negative := app.bankKeeper.GetAllBalances(after, addr).SafeSub(start...)
-		require.False(t, negative)
-		require.Equal(t, coins, delta, "unexpected payment to %s", addr)
 		if !coins.Empty() {
 			require.NoError(t, app.bankKeeper.SendCoinsFromModuleToAccount(ref, savings.ModuleName, addr, coins))
-		}
-		for _, coin := range delta {
-			fmt.Fprintf(h, "%s\t%s\t%s\n", addr, coin.Denom, coin.Amount)
-			receipts++
 		}
 		wallets[addr.String()] = coins
 	}
@@ -215,5 +148,5 @@ func (r savingsReturns) checkBalances(
 		require.Equal(t, want.supply, got.supply)
 	}
 	require.Equal(t, readBKAVAOwners(t, app, ref, old), readBKAVAOwners(t, app, after, now))
-	return receipts, h.Sum(nil)
+	return receipts, hash
 }

@@ -140,6 +140,9 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 		elapsed := time.Since(begin)
 		fmt.Printf("begin_block height=%d bytes=%d duration_us=%d\n",
 			req.Header.Height, result.Size(), elapsed.Microseconds())
+		encoded, err := result.Marshal()
+		require.NoError(t, err)
+		fmt.Printf("begin_response height=%d sha256=%x\n", req.Header.Height, sha256.Sum256(encoded))
 		events := result.Events
 		upgrading := req.Header.Height == plan.Height
 		paid := returns.checkEvents(t, events, upgrading)
@@ -165,7 +168,7 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 		require.Equal(t, wantOwners, readBKAVAOwners(t, app, ctx, custody))
 		if upgrading {
 			// Quote the opening allocation using post-repair validator rates.
-			q := quoteEarnBKAVA(t, app, ctx, wantEarn)
+			q := quoteEarnBKAVA(t, app, before, ctx, wantEarn)
 			fmt.Printf("quote earn height=%d positions=%d with_wallet=%d below_floor=%d below_allocation=%d sha256=%x\n",
 				plan.Height, q.positions, q.withWallet, q.belowFloor, q.belowAllocation, q.digest)
 		}

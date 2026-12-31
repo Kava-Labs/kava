@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"slices"
 	"testing"
+	"time"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	auth "github.com/cosmos/cosmos-sdk/x/auth/types"
@@ -118,12 +119,13 @@ type earnQuotes struct {
 	digest                                             []byte
 }
 
-// Project Liquid's whole-token guard at one height. A positive quote does
-// not establish burn eligibility or predict an unbonding credit. Wallet
-// balances and validator rates never enter the allocation.
-func quoteEarnBKAVA(t *testing.T, app *App, ctx sdk.Context, inv earnInventory) earnQuotes {
+// Apply the post-repair exchange rate to the opening spendable balance
+// plus the Earn allocation. Reading the credited wallet would add it twice.
+// A positive quote does not establish burn eligibility or unbonding credit.
+func quoteEarnBKAVA(t *testing.T, app *App, opening, rates sdk.Context, inv earnInventory) earnQuotes {
 	t.Helper()
-	ctx, _ = ctx.CacheContext()
+	opening, _ = opening.WithBlockTime(rates.BlockTime()).CacheContext()
+	rates, _ = rates.CacheContext()
 	var quotes earnQuotes
 	digest := sha256.New()
 	for _, denom := range slices.Sorted(maps.Keys(inv.allocations)) {
@@ -133,12 +135,12 @@ func quoteEarnBKAVA(t *testing.T, app *App, ctx sdk.Context, inv earnInventory) 
 		addr, err := liquid.ParseLiquidStakingTokenDenom(denom)
 		require.NoError(t, err)
 		require.Equal(t, denom, app.liquidKeeper.GetLiquidStakingTokenDenom(addr))
-		val, ok := app.stakingKeeper.GetValidator(ctx, addr)
+		val, ok := app.stakingKeeper.GetValidator(rates, addr)
 		require.True(t, ok, denom)
 		require.True(t, val.DelegatorShares.IsPositive(), denom)
 		assets := inv.saved.AmountOf(denom)
 		for _, row := range inv.allocations[denom] {
-			wallet := app.bankKeeper.SpendableCoin(ctx, row.Owner, denom).Amount
+			wallet := app.bankKeeper.SpendableCoin(opening, row.Owner, denom).Amount
 			floor := floorVaultAssets(assets, row.Shares.Amount, inv.vaults[denom].shares)
 			before := val.TokensFromShares(sdk.NewDecFromInt(wallet.Add(floor))).TruncateInt()
 			after := val.TokensFromShares(sdk.NewDecFromInt(wallet.Add(row.Amount.Amount))).TruncateInt()
@@ -188,18 +190,26 @@ func TestEarnAllocationQuotes(t *testing.T) {
 			app.earnKeeper.SetVaultShareRecord(ctx, earn.NewVaultShareRecord(owner, shares))
 			one := sdk.NewCoins(sdk.NewInt64Coin(denom, 1))
 			switch i {
+			case 1:
+				app.accountKeeper.SetAccount(ctx, app.accountKeeper.NewAccountWithAddress(ctx, owner))
 			case 2:
 				require.NoError(t, funds.FundAccount(ctx, owner, one))
 			case 3:
 				now := ctx.BlockTime().Unix()
 				acc := vesting.NewContinuousVestingAccount(auth.NewBaseAccountWithAddress(owner), one, now, now+10)
-				app.accountKeeper.SetAccount(ctx, acc)
+				app.accountKeeper.SetAccount(ctx, app.accountKeeper.NewAccount(ctx, acc))
 				require.NoError(t, funds.FundAccount(ctx, owner, one.Add(sdk.NewInt64Coin(different, 5))))
 			}
 		}
 
 		inv := mustReadEarnCustody(t, app, ctx)
-		quotes := quoteEarnBKAVA(t, app, ctx, inv)
+		after, _ := ctx.CacheContext()
+		require.NoError(t, savingsSettlement(app).Settle(after, nil))
+		for i, amount := range []int64{2, 2, 1} {
+			owner := sdk.AccAddress(bytes.Repeat([]byte{byte(i + 1)}, 20))
+			require.Equal(t, sdk.NewInt64Coin(denom, amount), app.bankKeeper.SpendableCoin(after, owner, denom))
+		}
+		quotes := quoteEarnBKAVA(t, app, ctx, after, inv)
 		require.Equal(t, 3, quotes.positions)
 		require.Equal(t, 1, quotes.withWallet)
 		require.Equal(t, 2, quotes.belowFloor)
@@ -208,11 +218,15 @@ func TestEarnAllocationQuotes(t *testing.T) {
 		// Liquid uses TokensFromShares before truncating to whole tokens.
 		// Truncating the intermediate decimal instead would reject one unit.
 		val.DelegatorShares = sdk.NewDec(10).Add(sdk.SmallestDec())
-		app.stakingKeeper.SetValidator(ctx, val)
+		app.stakingKeeper.SetValidator(after, val)
 		require.True(t, val.TokensFromSharesTruncated(sdk.OneDec()).TruncateInt().IsZero())
-		quotes = quoteEarnBKAVA(t, app, ctx, inv)
+		quotes = quoteEarnBKAVA(t, app, ctx, after, inv)
+		require.Equal(t, 1, quotes.withWallet)
 		require.Zero(t, quotes.belowFloor)
 		require.Zero(t, quotes.belowAllocation)
+		// The original coin is spendable if vesting ends at the upgrade.
+		unlocked := after.WithBlockTime(ctx.BlockTime().Add(10 * time.Second))
+		require.Equal(t, 2, quoteEarnBKAVA(t, app, ctx, unlocked, inv).withWallet)
 		require.Equal(t, inv, mustReadEarnCustody(t, app, ctx))
 	})
 }

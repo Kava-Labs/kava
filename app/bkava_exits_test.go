@@ -194,12 +194,17 @@ func (f bkavaFixture) check(t *testing.T, app *App, ctx sdk.Context, want bkavaP
 		require.Equal(t, ukava(want.unbonding*f.ukavaPerBKAVA).Amount, unbonding.Entries[0].Balance)
 	}
 
+	f.checkVotingPower(t, app, ctx, 20-want.unbonding)
+}
+
+func (f bkavaFixture) checkVotingPower(t *testing.T, app *App, ctx sdk.Context, aliceBKAVA int64) {
+	t.Helper()
 	// Tally consumes votes. Discard the votes and any tally writes.
 	cache, _ := ctx.CacheContext()
-	app.govKeeper.SetVote(cache, gov.NewVote(1, alice.addr, gov.NewNonSplitVoteOption(gov.OptionYes), ""))
+	app.govKeeper.SetVote(cache, gov.NewVote(1, f.alice.addr, gov.NewNonSplitVoteOption(gov.OptionYes), ""))
 	app.govKeeper.SetVote(cache, gov.NewVote(1, f.bob, gov.NewNonSplitVoteOption(gov.OptionNo), ""))
 	_, _, tally := app.govKeeper.Tally(cache, gov.Proposal{Id: 1})
-	require.Equal(t, ukava((20-want.unbonding)*f.ukavaPerBKAVA).Amount.String(), tally.YesCount)
+	require.Equal(t, ukava(aliceBKAVA*f.ukavaPerBKAVA).Amount.String(), tally.YesCount)
 	require.Equal(t, ukava(5*f.ukavaPerBKAVA).Amount.String(), tally.NoCount)
 }
 
