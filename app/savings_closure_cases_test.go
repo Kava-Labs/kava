@@ -369,3 +369,79 @@ func TestV029SavingsClosureRollback(t *testing.T) {
 		checkRepairInvariants(t, app, clean)
 	})
 }
+
+// Releasing even one share for zero whole ukava changes the validator rate.
+// Both wallets keep their shares until they exit. Here one ukava of rounding
+// moves from the second unbonding to the first, with the same total payout.
+func TestV029SavingsClosureSharedRate(t *testing.T) {
+	g := internalTestnetGenesis(t)
+	config := MakeEncodingConfig()
+	run := newProtocolAppRunner(t, g.ChainID, config)
+	run(func(app *App) {
+		header, votes := initInternalTestnet(t, app, g)
+		ctx := nextProtocolBlock(t, app, &header, votes)
+		f := seedBKAVA(t, app, ctx, config.TxConfig)
+		sk := app.stakingKeeper
+		cons := votes[1].Validator
+		sk.Slash(ctx, cons.Address, ctx.BlockHeight(), cons.Power, sdk.MustNewDecFromStr("0.2"))
+		v, found := sk.GetValidatorByConsAddr(ctx, cons.Address)
+		require.True(t, found)
+		val := v.GetOperator()
+		// At 0.8 ukava per share, this gives Liquid 620,000,003.75 shares.
+		seedLiquidDelegation(t, app, ctx, v, 496_000_003)
+		denom := app.liquidKeeper.GetLiquidStakingTokenDenom(val)
+		coin := func(n int64) sdk.Coin { return sdk.NewInt64Coin(denom, n) }
+		first, second := coin(400_000_001), coin(220_000_001)
+		funds := TestApp{App: *app}
+		require.NoError(t, funds.FundAccount(ctx, f.alice.addr, sdk.NewCoins(first)))
+		require.NoError(t, funds.FundAccount(ctx, f.bob, sdk.NewCoins(second)))
+		addSavingsResidual(t, app, ctx, sdk.NewCoins(coin(1)))
+
+		pool := app.accountKeeper.GetModuleAddress(community.ModuleName)
+		backer := app.accountKeeper.GetModuleAddress(liquid.ModuleName)
+		versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
+		for _, tc := range []struct {
+			name          string
+			retire        bool
+			first, second int64
+		}{
+			{"retain", false, 320_000_000, 176_000_001},
+			{"retire", true, 320_000_001, 176_000_000},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				c, _ := ctx.CacheContext()
+				upgrade := app.runV029Upgrade
+				if tc.retire {
+					upgrade = app.rehearseSavingsClosure
+				}
+				_, err := upgrade(c, versions, liquidRewardFunding{})
+				require.NoError(t, err)
+				queued, found := sk.GetUnbondingDelegation(c, pool, val)
+				require.Equal(t, tc.retire, found)
+				if found {
+					require.Len(t, queued.Entries, 1)
+					require.True(t, queued.Entries[0].Balance.IsZero())
+				}
+				opening, found := sk.GetValidator(c, val)
+				require.True(t, found)
+				unbond := func(holder sdk.AccAddress, amount sdk.Coin, want int64) {
+					t.Helper()
+					quote := opening.TokensFromShares(sdk.NewDecFromInt(amount.Amount)).TruncateInt()
+					paid, _, err := app.liquidKeeper.BurnUndelegate(c, holder, val, amount)
+					require.NoError(t, err)
+					require.Equal(t, sdk.NewInt(want), paid)
+					require.True(t, paid.GTE(quote))
+				}
+				unbond(f.alice.addr, first, tc.first)
+				unbond(f.bob, second, tc.second)
+				supply := app.bankKeeper.GetSupply(c, denom)
+				require.Equal(t, tc.retire, supply.IsZero())
+				d, found := sk.GetDelegation(c, backer, val)
+				require.True(t, found)
+				require.Equal(t, sdk.MustNewDecFromStr("0.75"), d.Shares.Sub(sdk.NewDecFromInt(supply.Amount)))
+				checkRepairInvariants(t, app, c)
+				checkSavingsInvariants(t, app, c)
+			})
+		}
+	})
+}
