@@ -47,11 +47,12 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 			opening := ctx.WithGasMeter(sdk.NewInfiniteGasMeter())
 			require.Equal(t, wantSwap, mustReadSwapCustody(t, app, opening))
 			require.Equal(t, wantEarn, mustReadEarnCustody(t, app, opening))
-			checkSavingsTrial(t, app, ctx, from, wantEarn)
 			checkCommittees := expectMemberCommittees(t, app, ctx)
 			check := checkRepairAccounting(t, app, ctx, steps)
+			start := ctx.GasMeter().GasConsumed()
 			versions, err := app.runV029Upgrade(ctx, from, replayRewardFunding())
 			require.NoError(t, err)
+			fmt.Printf("upgrade height=%d gas=%d\n", ctx.BlockHeight(), ctx.GasMeter().GasConsumed()-start)
 			checkCommittees()
 			receipts = check()
 			return versions, nil
@@ -107,15 +108,9 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 	before = before.WithBlockHeader(*r.blocks[1].Block.Header.ToProto()).WithChainID(r.Chain)
 	wantBEP3 := replayBEP3(t, app, before, true)
 	wantEarn = mustReadEarnCustody(t, app, before)
-	checkVaults := expectVaultsUnchanged(t, app, before)
+	saved := expectedSavingsReturns(app, before, wantEarn)
 	wantSwap = mustReadSwapCustody(t, app, before)
 	returns := expectedSwapReturns(wantSwap)
-	checkSwap := expectSwapSettlement(t, app, before, wantSwap, returns, wantBEP3)
-	if phase == "restart" {
-		checkVaults(ctx)
-		require.Equal(t, wantEarn, mustReadEarnCustody(t, app, ctx))
-		checkSwap(ctx)
-	}
 	if phase == "resume" {
 		logEarnCustody(plan.Height-1, wantEarn)
 		logSwapCustody(plan.Height-1, wantSwap)
@@ -123,8 +118,17 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 	}
 	wantCustody, err := readBKAVACustody(app, before)
 	require.NoError(t, err)
-	wantOwners := readBKAVAOwners(t, app, before, wantCustody)
 	steps = expectRepairedCustody(t, app, before, wantCustody)
+	checkReturns := expectSettledReturns(t, app, before, returns, saved, wantBEP3, wantCustody.afterSavings())
+	checkState := func(ctx sdk.Context) {
+		t.Helper()
+		checkSwapSettlement(t, app, before, ctx, wantSwap, returns, saved)
+		checkSavingsRecords(t, app, before, ctx, wantEarn)
+		checkReturns(ctx)
+	}
+	if phase == "restart" {
+		checkState(ctx)
+	}
 	for i := first; i <= last; i++ {
 		block := r.nextBlock(t, i, s)
 		// EndBlock updates at U first affect the active set at U+2. The
@@ -145,9 +149,14 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 		fmt.Printf("begin_response height=%d sha256=%x\n", req.Header.Height, sha256.Sum256(encoded))
 		events := result.Events
 		upgrading := req.Header.Height == plan.Height
-		paid := returns.checkEvents(t, events, upgrading)
+		swapStart, paid := returns.checkEvents(t, events, upgrading)
+		savingsStart, credits := saved.checkEvents(t, events, upgrading)
 		if upgrading {
+			if len(paid) > 0 && len(credits) > 0 {
+				require.Equal(t, swapStart+len(paid), savingsStart, "Savings must immediately follow Swap")
+			}
 			logSwapEvents(plan.Height, paid)
+			logSavingsEvents(plan.Height, credits, saved, wantEarn)
 		}
 		require.Equal(t, wantCalls, calls)
 		checkRepairEvents(t, app, req.Header.Height, receipts, events)
@@ -159,20 +168,14 @@ func TestUpgradeReplayCandidate(t *testing.T) {
 		for _, com := range app.committeeKeeper.GetCommittees(ctx) {
 			require.IsType(t, &committee.MemberCommittee{}, com)
 		}
-		checkVaults(ctx)
-		require.Equal(t, wantEarn, mustReadEarnCustody(t, app, ctx))
-		checkSwap(ctx)
-		custody, err := readBKAVACustody(app, ctx)
-		require.NoError(t, err)
-		require.Equal(t, wantCustody, custody, "bKAVA custody at %d", req.Header.Height)
-		require.Equal(t, wantOwners, readBKAVAOwners(t, app, ctx, custody))
+		checkState(ctx)
 		if upgrading {
 			// Quote the opening allocation using post-repair validator rates.
 			q := quoteEarnBKAVA(t, app, before, ctx, wantEarn)
 			fmt.Printf("quote earn height=%d positions=%d with_wallet=%d below_floor=%d below_allocation=%d sha256=%x\n",
 				plan.Height, q.positions, q.withWallet, q.belowFloor, q.belowAllocation, q.digest)
 		}
-		fmt.Printf("bKAVA custody unchanged, backing covered height=%d\n", req.Header.Height)
+		fmt.Printf("bKAVA returns reconciled, backing covered height=%d\n", req.Header.Height)
 		require.Equal(t, plan.Height, app.upgradeKeeper.GetDoneHeight(ctx, plan.Name))
 		_, found = app.upgradeKeeper.GetUpgradePlan(ctx)
 		require.False(t, found)
@@ -257,6 +260,11 @@ func logEarnCustody(height int64, inv earnInventory) {
 		"recipients=%d modules=%v blocked=%d missing=%d vesting=%d ownership=%X\n",
 		height, len(inv.bank), inv.direct, inv.unmatched, inv.earnBank, inv.hardSupply,
 		len(inv.recipients), modules, blocked, missing, vesting, inv.ownerDigest)
+	for _, coin := range inv.hardSupply {
+		if inv.vaults[coin.Denom] == nil {
+			fmt.Printf("Earn HARD residual height=%d amount=%s\n", height, coin)
+		}
+	}
 	for _, denom := range slices.Sorted(maps.Keys(inv.vaults)) {
 		v := inv.vaults[denom]
 		fmt.Printf("Earn vault height=%d denom=%s strategy=%s shares=%s owners=%d",

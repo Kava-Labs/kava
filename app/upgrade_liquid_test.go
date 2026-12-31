@@ -19,8 +19,8 @@ import (
 	savings "github.com/kava-labs/kava/x/savings/types"
 )
 
-// Legacy grants and positions survive the upgrade. Only withdrawals, burns
-// and undelegations can execute after restarting.
+// Legacy grants survive while Savings and Earn positions move to wallets.
+// Check both permitted wallet exits through Authz after restarting.
 func TestV029LiquidUpgrade(t *testing.T) {
 	genesis := internalTestnetGenesis(t)
 	config := MakeEncodingConfig()
@@ -63,7 +63,7 @@ func TestV029LiquidUpgrade(t *testing.T) {
 		acc.Permissions = []string{authtypes.Burner}
 		require.Equal(t, acc, app.accountKeeper.GetAccount(ctx, acc.GetAddress()))
 		require.Equal(t, start, app.distrKeeper.GetDelegatorStartingInfo(ctx, f.alice.validator, acc.GetAddress()))
-		f.check(t, app, ctx, initial)
+		f.checkReturned(t, app, ctx)
 		commit(app)
 	})
 
@@ -89,25 +89,53 @@ func TestV029LiquidUpgrade(t *testing.T) {
 			require.Equal(t, sdkerrors.ErrNotSupported.ABCICode(), alice.tryDeliver(t, app, ctx, entry).Code)
 			require.Equal(t, sdkerrors.ErrNotSupported.ABCICode(), bob.tryDeliver(t, app, ctx, &exec).Code)
 		}
-		f.check(t, app, ctx, initial)
+		f.checkReturned(t, app, ctx)
 
+		burn := liquid.NewMsgBurnDerivative(alice.addr, alice.validator, f.coin(3))
+		unbond := liquid.NewMsgBurnUndelegate(alice.addr, alice.validator, f.coin(3))
+		grantAndExit(t, app, ctx, alice, bob, &burn, &unbond)
+		commit(app)
+		ctx = app.NewContext(true, header)
+		require.Equal(t, f.coin(14), app.bankKeeper.GetBalance(ctx, alice.addr, f.denom))
+		f.checkVotingPower(t, app, ctx, 17)
+		checkRepairInvariants(t, app, ctx)
+	})
+}
+
+// Existing positions on a fresh chain still support all five old exit grants.
+func TestExistingBKAVAExitGrants(t *testing.T) {
+	genesis := internalTestnetGenesis(t)
+	config := MakeEncodingConfig()
+	withApp := newProtocolAppRunner(t, genesis.ChainID, config)
+	withApp(func(app *App) {
+		header, votes := initInternalTestnet(t, app, genesis)
+		ctx := nextProtocolBlock(t, app, &header, votes)
+		f := seedBKAVA(t, app, ctx, config.TxConfig)
+		alice := f.alice
+		bob := protocolUser{
+			key: secp256k1.GenPrivKeyFromSecret([]byte("Bob")), addr: f.bob,
+			txConfig: config.TxConfig, fee: alice.fee,
+		}
 		burn := liquid.NewMsgBurnDerivative(alice.addr, alice.validator, f.coin(1))
 		withdraw := savings.NewMsgWithdraw(alice.addr, sdk.NewCoins(f.coin(1)))
-		for _, msg := range []sdk.Msg{
-			&burn,
-			&withdraw,
+		grantAndExit(t, app, ctx, alice, bob, &burn, &withdraw,
 			earn.NewMsgWithdraw(alice.addr.String(), f.coin(1), earn.STRATEGY_TYPE_SAVINGS),
 			router.NewMsgWithdrawBurn(alice.addr, alice.validator, ukava(2_000_000)),
-			router.NewMsgWithdrawBurnUndelegate(alice.addr, alice.validator, ukava(3_000_000)),
-		} {
-			grant, err := authz.NewMsgGrant(alice.addr, f.bob, authz.NewGenericAuthorization(sdk.MsgTypeURL(msg)), nil)
-			require.NoError(t, err)
-			alice.deliver(t, app, ctx, grant)
-			exec := authz.NewMsgExec(f.bob, []sdk.Msg{msg})
-			bob.deliver(t, app, ctx, &exec)
-		}
-		commit(app)
+			router.NewMsgWithdrawBurnUndelegate(alice.addr, alice.validator, ukava(3_000_000)))
+		app.EndBlock(abci.RequestEndBlock{Height: header.Height})
+		app.Commit()
 		after := bkavaPosition{wallet: 7, savings: 3, earn: 4, delegated: 3, unbonding: 3}
 		f.check(t, app, app.NewContext(true, header), after)
 	})
+}
+
+func grantAndExit(t *testing.T, app *App, ctx sdk.Context, alice, bob protocolUser, msgs ...sdk.Msg) {
+	t.Helper()
+	for _, msg := range msgs {
+		grant, err := authz.NewMsgGrant(alice.addr, bob.addr, authz.NewGenericAuthorization(sdk.MsgTypeURL(msg)), nil)
+		require.NoError(t, err)
+		alice.deliver(t, app, ctx, grant)
+		exec := authz.NewMsgExec(bob.addr, []sdk.Msg{msg})
+		bob.deliver(t, app, ctx, &exec)
+	}
 }

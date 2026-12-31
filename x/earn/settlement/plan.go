@@ -21,8 +21,9 @@ type vaultReturn struct {
 }
 
 type savingsPlan struct {
-	vaults []vaultReturn
-	direct savings.Deposits
+	vaults   []vaultReturn
+	direct   savings.Deposits
+	retained sdk.Coins
 	// Keys to delete or replace in Earn. The only surviving records are
 	// HARD vaults and the corresponding owner shares.
 	changed   [][]byte
@@ -78,7 +79,7 @@ func (s SavingsSettlement) hardDeposit(raw []byte, earn sdk.AccAddress) (sdk.Coi
 	}
 	missingIndex := slices.ContainsFunc(d.Index, func(f hard.SupplyInterestFactor) bool { return f.Value.IsNil() })
 	if !d.Depositor.Equals(earn) || d.Amount.Empty() || slices.ContainsFunc(d.Amount, missingAmount) ||
-		missingIndex || d.Validate() != nil {
+		missingIndex || len(d.Index) != len(d.Amount) || d.Validate() != nil {
 		return nil, fmt.Errorf("invalid Earn HARD deposit")
 	}
 	for _, coin := range d.Amount {
@@ -101,7 +102,7 @@ type inventory struct {
 
 // Vault keys sort before owner keys, then by denomination and raw address
 // respectively. Close the iterator before applying any writes.
-func (s SavingsSettlement) planVaults(ctx sdk.Context, saved, lent, retained sdk.Coins) (savingsPlan, error) {
+func (s SavingsSettlement) planVaults(ctx sdk.Context, saved, lent sdk.Coins) (savingsPlan, error) {
 	if err := s.Vaults.GetAllowedVaults(ctx).Validate(); err != nil {
 		return savingsPlan{}, fmt.Errorf("invalid Earn configuration: %w", err)
 	}
@@ -125,11 +126,13 @@ func (s SavingsSettlement) planVaults(ctx sdk.Context, saved, lent, retained sdk
 			return savingsPlan{}, err
 		}
 	}
-	if !inv.lent.Empty() {
-		return savingsPlan{}, fmt.Errorf("unmatched Earn HARD deposit %s", inv.lent)
-	}
-	if !sameCoins(inv.saved, retained) {
-		return savingsPlan{}, fmt.Errorf("unmatched Earn Savings deposit %s differs from expected %s", inv.saved, retained)
+	// The old withdrawal path could also leave a HARD deposit after
+	// deleting the last shares. Leave it in HARD for its own settlement.
+	for _, coin := range inv.lent {
+		config, ok := s.Vaults.GetAllowedVault(ctx, coin.Denom)
+		if !ok || !config.IsStrategyAllowed(types.STRATEGY_TYPE_HARD) || inv.saved.AmountOf(coin.Denom).IsPositive() {
+			return savingsPlan{}, fmt.Errorf("unmatched Earn HARD deposit %s", coin)
+		}
 	}
 	for _, denom := range slices.Sorted(maps.Keys(inv.hardLeft)) {
 		if !inv.hardLeft[denom].IsZero() {
@@ -144,6 +147,11 @@ func (s SavingsSettlement) planVaults(ctx sdk.Context, saved, lent, retained sdk
 		}
 		v.rows = rows
 	}
+	// A legacy withdrawal could delete the last shares while leaving assets
+	// in Savings. Each live vault consumed its entire denomination above,
+	// including any assets it inherited on reopening. With all shares accounted
+	// for, only denominations without a vault remain in Earn's deposit.
+	inv.retained = inv.saved
 	return inv.savingsPlan, nil
 }
 
@@ -200,8 +208,11 @@ func (inv *inventory) addOwner(cdc codec.BinaryCodec, key, raw []byte) error {
 			continue
 		}
 		total, ok := inv.hardLeft[denom]
-		if !ok || share.Amount.GT(total) {
-			return fmt.Errorf("missing or insufficient HARD vault shares for %s", denom)
+		if !ok {
+			return fmt.Errorf("owner shares without a vault for %s", denom)
+		}
+		if share.Amount.GT(total) {
+			return fmt.Errorf("insufficient HARD vault shares for %s", denom)
 		}
 		inv.hardLeft[denom] = total.Sub(share.Amount)
 		keep = append(keep, share)

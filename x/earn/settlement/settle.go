@@ -57,14 +57,11 @@ type SavingsSettlement struct {
 	Bank                         BankKeeper
 }
 
-// Settle requires an exact inventory of the bKAVA held for Earn without
-// matching vaults. Leave that deposit in place pending a separate decision.
+// Settle returns recorded positions and keeps any unmatched assets in
+// Earn's original Savings deposit, in their original denominations.
 // The caller must close token voting and settle Swap before calling Settle.
-func (s SavingsSettlement) Settle(ctx sdk.Context, retained sdk.Coins) error {
+func (s SavingsSettlement) Settle(ctx sdk.Context) error {
 	ctx, commit := ctx.CacheContext()
-	if err := checkRetained(retained); err != nil {
-		return err
-	}
 	sender := auth.NewModuleAddress(savings.ModuleAccountName)
 	earn := auth.NewModuleAddress(types.ModuleAccountName)
 	balances := s.Bank.GetAllBalances(ctx, sender)
@@ -78,13 +75,15 @@ func (s SavingsSettlement) Settle(ctx sdk.Context, retained sdk.Coins) error {
 	if err != nil {
 		return err
 	}
-	plan, err := s.planVaults(ctx, saved, lent, retained)
+	plan, err := s.planVaults(ctx, saved, lent)
 	if err != nil {
 		return err
 	}
 	plan.direct = direct
 	earnBalance := s.Bank.GetAllBalances(ctx, earn)
-	if !saved.Empty() || !lent.Empty() || !earnBalance.Empty() {
+	// An ordinary bank transfer can fund the Earn address before the
+	// module has ever been used. Idle funds play no part in settlement.
+	if !saved.Empty() || !lent.Empty() {
 		if err := s.checkModule(ctx, types.ModuleAccountName, earn); err != nil {
 			return err
 		}
@@ -99,10 +98,10 @@ func (s SavingsSettlement) Settle(ctx sdk.Context, retained sdk.Coins) error {
 	if err := s.checkOwners(ctx, plan); err != nil {
 		return err
 	}
-	if err := s.apply(ctx, plan, sender, earn, retained); err != nil {
+	if err := s.apply(ctx, plan, sender, earn); err != nil {
 		return err
 	}
-	if !sameCoins(s.Bank.GetAllBalances(ctx, sender), retained) {
+	if !sameCoins(s.Bank.GetAllBalances(ctx, sender), plan.retained) {
 		return fmt.Errorf("unexpected remaining Savings balance")
 	}
 	if !sameCoins(s.Bank.GetAllBalances(ctx, earn), earnBalance) ||
@@ -129,18 +128,6 @@ func sameCoins(a, b sdk.Coins) bool {
 func canonicalBKAVA(denom string) bool {
 	val, err := liquid.ParseLiquidStakingTokenDenom(denom)
 	return err == nil && denom == liquid.GetLiquidStakingTokenDenom(liquid.DefaultDerivativeDenom, val)
-}
-
-func checkRetained(retained sdk.Coins) error {
-	if slices.ContainsFunc(retained, missingAmount) || !retained.IsValid() {
-		return fmt.Errorf("invalid retained Savings inventory")
-	}
-	for _, c := range retained {
-		if !canonicalBKAVA(c.Denom) {
-			return fmt.Errorf("invalid retained bKAVA denomination %s", c.Denom)
-		}
-	}
-	return nil
 }
 
 func (s SavingsSettlement) checkSupply(ctx sdk.Context, sender sdk.AccAddress, balances sdk.Coins) (sdk.Coins, error) {
@@ -255,9 +242,7 @@ func (s SavingsSettlement) payVaults(ctx sdk.Context, vaults []vaultReturn, send
 	return nil
 }
 
-func (s SavingsSettlement) apply(
-	ctx sdk.Context, p savingsPlan, sender, earn sdk.AccAddress, retained sdk.Coins,
-) error {
+func (s SavingsSettlement) apply(ctx sdk.Context, p savingsPlan, sender, earn sdk.AccAddress) error {
 	if err := s.payVaults(ctx, p.vaults, sender, earn); err != nil {
 		return err
 	}
@@ -284,8 +269,8 @@ func (s SavingsSettlement) apply(
 
 	remaining := make(map[string][]byte)
 	key := savingsKey(earn)
-	if !retained.Empty() {
-		d := savings.NewDeposit(earn, retained)
+	if !p.retained.Empty() {
+		d := savings.NewDeposit(earn, p.retained)
 		value := s.Codec.MustMarshal(&d)
 		remaining[string(key)] = value
 		if len(p.vaults) > 0 {

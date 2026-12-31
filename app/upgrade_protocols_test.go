@@ -56,8 +56,8 @@ func nextProtocolBlock(t *testing.T, app *App, header *tmproto.Header, votes []a
 	return app.NewContext(false, *header)
 }
 
-// Run the same signed transactions against fresh and migrated state.
-// Open positions before migration, then reopen the database to test exits.
+// Fresh state exercises the original withdrawals. The upgrade returns
+// Savings positions before the user exits HARD, CDP and Liquid.
 func TestV029ProtocolFlows(t *testing.T) {
 	for _, mode := range []string{"fresh", "upgrade"} {
 		t.Run(mode, func(t *testing.T) {
@@ -96,6 +96,7 @@ func TestV029ProtocolFlows(t *testing.T) {
 				user.validator = val.GetOperator()
 				seedLiquidDelegation(t, app, ctx, val, 10_000_000)
 				user.enter(t, app, ctx)
+				before := app.bankKeeper.GetAllBalances(ctx, user.addr)
 				checkVaults := expectVaultsUnchanged(t, app, ctx)
 				requireSwapRetired(t, app, ctx)
 				requireRetiredIncentive(t, app, ctx)
@@ -127,9 +128,17 @@ func TestV029ProtocolFlows(t *testing.T) {
 				require.Equal(t, liquidBefore, app.bankKeeper.GetAllBalances(ctx, liquidAddr))
 				require.Equal(t, initialReserve, reserve(app, ctx))
 				requireRetiredSubspace(t, app, ctx, savings.ModuleName)
-				checkVaults(ctx)
+				if migrate {
+					bkava := sdk.NewInt64Coin(app.liquidKeeper.GetLiquidStakingTokenDenom(user.validator), 10_000_000)
+					require.Equal(t, before.Add(bkava, ukava(5_000_000), usdx(4_000_000)),
+						app.bankKeeper.GetAllBalances(ctx, user.addr))
+					require.Empty(t, app.savingsKeeper.GetAllDeposits(ctx))
+					checkSavingsInvariants(t, app, ctx)
+				} else {
+					checkVaults(ctx)
+				}
 				requireSwapRetired(t, app, ctx)
-				user.modify(t, app, ctx)
+				user.modify(t, app, ctx, migrate)
 				commit(app)
 			})
 
@@ -144,7 +153,7 @@ func TestV029ProtocolFlows(t *testing.T) {
 				require.Equal(t, header.Height-genesis.InitialHeight, info.IndexOffset)
 				requireRetiredSubspace(t, app, ctx, savings.ModuleName)
 				requireSwapRetired(t, app, ctx)
-				user.exit(t, app, ctx)
+				user.exit(t, app, ctx, migrate)
 				user.liquidate(t, app, ctx)
 				commit(app)
 			})
@@ -207,7 +216,7 @@ func (u protocolUser) enter(t *testing.T, app *App, ctx sdk.Context) {
 // share per base unit. The only open deposit path here is HARD's.
 func seedEarnVaults(t *testing.T, app *App, ctx sdk.Context, owner sdk.AccAddress, saved, lent sdk.Coins) {
 	t.Helper()
-	addr := app.accountKeeper.GetModuleAddress(earn.ModuleName)
+	addr := app.accountKeeper.GetModuleAccount(ctx, earn.ModuleName).GetAddress()
 	require.NoError(t, app.bankKeeper.SendCoinsFromAccountToModule(ctx, owner, savings.ModuleName, saved))
 	app.savingsKeeper.SetDeposit(ctx, savings.NewDeposit(addr, saved))
 	if !lent.Empty() {
@@ -223,9 +232,14 @@ func seedEarnVaults(t *testing.T, app *App, ctx sdk.Context, owner sdk.AccAddres
 	app.earnKeeper.SetVaultShareRecord(ctx, earn.NewVaultShareRecord(owner, shares))
 }
 
-func (u protocolUser) modify(t *testing.T, app *App, ctx sdk.Context) {
+func (u protocolUser) modify(t *testing.T, app *App, ctx sdk.Context, settled bool) {
 	bkava := app.liquidKeeper.GetLiquidStakingTokenDenom(u.validator)
 	for _, amount := range []sdk.Coin{usdx(5_000_000), ukava(5_000_000), sdk.NewInt64Coin(bkava, 10_000_000)} {
+		if settled && amount.Denom != "usdx" {
+			_, found := app.earnKeeper.GetVaultRecord(ctx, amount.Denom)
+			require.False(t, found)
+			continue
+		}
 		value, err := app.earnKeeper.GetVaultAccountValue(ctx, amount.Denom, u.addr)
 		require.NoError(t, err)
 		require.Equal(t, amount, value)
@@ -247,8 +261,8 @@ func (u protocolUser) afterRewards(t *testing.T, app *App, ctx sdk.Context, addr
 	return app.bankKeeper.GetAllBalances(ctx, addr).Add(rewards...)
 }
 
-func (u protocolUser) exit(t *testing.T, app *App, ctx sdk.Context) {
-	// Delegation changes also settle rewards, so withdraw before the Router exit.
+func (u protocolUser) exit(t *testing.T, app *App, ctx sdk.Context, settled bool) {
+	// Delegation changes also settle rewards, so withdraw before the bKAVA exit.
 	wantUser := u.afterRewards(t, app, ctx, u.addr)
 	u.deliver(t, app, ctx, distr.NewMsgWithdrawDelegatorReward(u.addr, u.validator))
 	require.Equal(t, wantUser, app.bankKeeper.GetAllBalances(ctx, u.addr).Add(u.fee))
@@ -258,12 +272,18 @@ func (u protocolUser) exit(t *testing.T, app *App, ctx sdk.Context) {
 	liquidAddr := app.accountKeeper.GetModuleAddress(liquid.ModuleAccountName)
 	wantLiquid := u.afterRewards(t, app, ctx, liquidAddr)
 	withdraw := hard.NewMsgWithdraw(u.addr, sdk.NewCoins(ukava(110_000_000)))
-	unsave := savings.NewMsgWithdraw(u.addr, sdk.NewCoins(usdx(4_000_000)))
 	repay := cdp.NewMsgRepayDebt(u.addr, "bnb-a", usdx(22_000_000))
-	u.deliver(t, app, ctx, &withdraw, &unsave, &repay,
-		earn.NewMsgWithdraw(u.addr.String(), usdx(5_000_000), earn.STRATEGY_TYPE_HARD),
-		earn.NewMsgWithdraw(u.addr.String(), ukava(5_000_000), earn.STRATEGY_TYPE_SAVINGS),
-		router.NewMsgWithdrawBurnUndelegate(u.addr, u.validator, ukava(10_000_000)))
+	lent := earn.NewMsgWithdraw(u.addr.String(), usdx(5_000_000), earn.STRATEGY_TYPE_HARD)
+	if settled {
+		bkava := sdk.NewInt64Coin(app.liquidKeeper.GetLiquidStakingTokenDenom(u.validator), 10_000_000)
+		unbond := liquid.NewMsgBurnUndelegate(u.addr, u.validator, bkava)
+		u.deliver(t, app, ctx, &withdraw, &repay, lent, &unbond)
+	} else {
+		unsave := savings.NewMsgWithdraw(u.addr, sdk.NewCoins(usdx(4_000_000)))
+		u.deliver(t, app, ctx, &withdraw, &unsave, &repay, lent,
+			earn.NewMsgWithdraw(u.addr.String(), ukava(5_000_000), earn.STRATEGY_TYPE_SAVINGS),
+			router.NewMsgWithdrawBurnUndelegate(u.addr, u.validator, ukava(10_000_000)))
+	}
 	require.Equal(t, wantLiquid, app.bankKeeper.GetAllBalances(ctx, liquidAddr))
 	_, found := app.hardKeeper.GetDeposit(ctx, u.addr)
 	require.False(t, found)

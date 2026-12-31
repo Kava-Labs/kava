@@ -11,6 +11,7 @@ import (
 	abci "github.com/cometbft/cometbft/abci/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	auth "github.com/cosmos/cosmos-sdk/x/auth/types"
+	"github.com/cosmos/cosmos-sdk/x/auth/vesting/exported"
 	bank "github.com/cosmos/cosmos-sdk/x/bank/types"
 	"github.com/stretchr/testify/require"
 
@@ -69,18 +70,18 @@ func expectedSavingsReturns(app *App, before sdk.Context, inv earnInventory) sav
 	return r
 }
 
-func (r savingsReturns) checkEvents(t *testing.T, events []abci.Event, upgrading bool) []abci.Event {
+func (r savingsReturns) checkEvents(t *testing.T, events []abci.Event, upgrading bool) (int, []abci.Event) {
 	t.Helper()
 	want := sdk.MarkEventsToIndex(r.events.ToABCIEvents(), nil)
 	return checkSettlementEvents(t, events, upgrading, savings.ModuleName, want,
 		settlement.EventPositionSettled, settlement.EventVaultSettled, settlement.EventDepositSettled)
 }
 
-// Each settlement emits one contiguous sequence in BeginBlock. A zero
-// return may start with a receipt instead of a Bank event.
+// Return the start and contents of the contiguous settlement sequence in
+// BeginBlock. A zero return may start with a receipt instead of a Bank event.
 func checkSettlementEvents(
 	t *testing.T, events []abci.Event, upgrading bool, module string, want []abci.Event, receipts ...string,
-) []abci.Event {
+) (int, []abci.Event) {
 	t.Helper()
 	sender := auth.NewModuleAddress(module).String()
 	belongs := func(e abci.Event) bool {
@@ -97,7 +98,7 @@ func checkSettlementEvents(
 	start := slices.IndexFunc(events, belongs)
 	if !upgrading || len(want) == 0 {
 		require.Equal(t, -1, start, "unexpected %s settlement", module)
-		return nil
+		return -1, nil
 	}
 	require.GreaterOrEqual(t, start, 0, "missing %s settlement", module)
 	end := start + len(want)
@@ -106,7 +107,7 @@ func checkSettlementEvents(
 		require.Equal(t, expected, events[start+i], "%s event %d", module, i)
 	}
 	require.False(t, slices.ContainsFunc(events[end:], belongs), "extra %s settlement", module)
-	return events[start:end]
+	return start, events[start:end]
 }
 
 // Snapshot accounts and balances before the upgrade. A wallet may receive
@@ -145,6 +146,14 @@ func expectWalletReturns(
 			delta, negative := app.bankKeeper.GetAllBalances(after, addr).SafeSub(w.start...)
 			require.False(t, negative, "balance decreased for %s", addr)
 			require.Equal(t, w.credit, delta, "unexpected payment to %s", addr)
+			if vesting, ok := w.account.(exported.VestingAccount); ok {
+				// Compare at the same time even when a vesting period
+				// ends between the opening snapshot and the payout.
+				locked := vesting.LockedCoins(after.BlockTime())
+				require.Equal(t, locked, app.bankKeeper.LockedCoins(after, addr))
+				spendable := w.start.Sub(locked...).Add(w.credit...)
+				require.Equal(t, spendable, app.bankKeeper.SpendableCoins(after, addr))
+			}
 			for _, coin := range delta {
 				fmt.Fprintf(h, "%s\t%s\t%s\n", addr, coin.Denom, coin.Amount)
 				count++

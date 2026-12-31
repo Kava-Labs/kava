@@ -24,7 +24,6 @@ import (
 
 	earn "github.com/kava-labs/kava/x/earn/types"
 	liquid "github.com/kava-labs/kava/x/liquid/types"
-	router "github.com/kava-labs/kava/x/router/types"
 	savings "github.com/kava-labs/kava/x/savings/types"
 )
 
@@ -65,9 +64,13 @@ func TestBKAVARepairPreflight(t *testing.T) {
 			require.NoError(t, err)
 			after, err := readBKAVACustody(app, cache)
 			require.NoError(t, err)
-			require.Equal(t, before, after)
+			require.Equal(t, before.afterSavings(), after)
 			require.Equal(t, app.accountKeeper.GetAccount(ctx, backer), app.accountKeeper.GetAccount(cache, backer))
-			require.Empty(t, cache.EventManager().Events())
+			want := expectedSavingsReturns(app, ctx, mustReadEarnCustody(t, app, ctx))
+			require.Len(t, cache.EventManager().Events(), len(want.events))
+			for i, e := range want.events {
+				require.Equal(t, e, cache.EventManager().Events()[i])
+			}
 		}
 		noRepair()
 		f := seedBKAVA(t, app, ctx, config.TxConfig)
@@ -292,7 +295,7 @@ func TestBKAVARepairBudgetAndRollback(t *testing.T) {
 		for _, row := range before.byDenom {
 			row.delegated = sdk.NewDec(26_000_000)
 		}
-		require.Equal(t, before, actual)
+		require.Equal(t, before.afterSavings(), actual)
 		checkRepairInvariants(t, app, after)
 		retry, _ := after.CacheContext()
 		_, err = app.runV029Upgrade(retry, updated, funding)
@@ -345,7 +348,7 @@ func TestBKAVARepairFractionalBacking(t *testing.T) {
 				c, _ := ctx.CacheContext()
 				coins := sdk.NewCoins(sdk.NewInt64Coin(denom, tc.supply))
 				require.NoError(t, funds.FundModuleAccount(c, savings.ModuleName, coins))
-				owner := app.accountKeeper.GetModuleAddress(earn.ModuleName)
+				owner := app.accountKeeper.GetModuleAccount(c, earn.ModuleName).GetAddress()
 				app.savingsKeeper.SetDeposit(c, savings.NewDeposit(owner, coins))
 				before, err := readBKAVACustody(app, c)
 				require.NoError(t, err)
@@ -381,7 +384,7 @@ func TestBKAVARepairFractionalBacking(t *testing.T) {
 // Exhaust a repaired validator in either order. A later slash reduces the
 // value of every share, including the new ones, without reopening the gap.
 func TestBKAVARepairUpgrade(t *testing.T) {
-	for _, first := range []string{"wallet", "router"} {
+	for _, first := range []string{"alice", "bob"} {
 		t.Run(first, func(t *testing.T) {
 			genesis := internalTestnetGenesis(t)
 			config := MakeEncodingConfig()
@@ -442,7 +445,7 @@ func TestBKAVARepairUpgrade(t *testing.T) {
 				ctx = app.NewContext(true, header)
 				require.Equal(t, plan.Height, app.upgradeKeeper.GetDoneHeight(ctx, plan.Name))
 				require.Equal(t, account, app.accountKeeper.GetAccount(ctx, f.alice.addr))
-				f.check(t, app, ctx, bkavaPosition{wallet: 6, savings: 4, earn: 10})
+				f.checkReturned(t, app, ctx)
 			})
 
 			withApp(func(app *App) {
@@ -458,25 +461,25 @@ func TestBKAVARepairUpgrade(t *testing.T) {
 				power := sk.TokensToConsensusPower(ctx, v.Tokens)
 				sk.Slash(ctx, header.ProposerAddress, header.Height, power, sdk.MustNewDecFromStr("0.2"))
 				f.ukavaPerBKAVA = 800_000
-				f.check(t, app, ctx, bkavaPosition{wallet: 6, savings: 4, earn: 10})
+				f.checkReturned(t, app, ctx)
 
 				beforeMaturity := app.bankKeeper.GetBalance(ctx, bob.addr, "ukava").Sub(bob.fee)
-				wallet := func() {
-					withdraw := savings.NewMsgWithdraw(alice.addr, sdk.NewCoins(f.coin(4)))
+				stake := func() {
 					a := liquid.NewMsgBurnDerivative(alice.addr, alice.validator, f.coin(6))
 					b := liquid.NewMsgBurnDerivative(alice.addr, alice.validator, f.coin(4))
-					alice.deliver(t, app, ctx, &a, &withdraw, &b,
-						router.NewMsgWithdrawBurn(alice.addr, alice.validator, ukava(8_000_000)))
+					c := liquid.NewMsgBurnDerivative(alice.addr, alice.validator, f.coin(10))
+					alice.deliver(t, app, ctx, &a, &b, &c)
 				}
 				unbond := func() {
-					bob.deliver(t, app, ctx, router.NewMsgWithdrawBurnUndelegate(bob.addr, bob.validator, ukava(4_000_000)))
+					msg := liquid.NewMsgBurnUndelegate(bob.addr, bob.validator, f.coin(5))
+					bob.deliver(t, app, ctx, &msg)
 				}
-				if first == "wallet" {
-					wallet()
+				if first == "alice" {
+					stake()
 					unbond()
 				} else {
 					unbond()
-					wallet()
+					stake()
 				}
 				inv, err := readBKAVACustody(app, ctx)
 				require.NoError(t, err)

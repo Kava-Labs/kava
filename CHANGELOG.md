@@ -42,6 +42,7 @@ Ref: https://keepachangelog.com/en/1.0.0/
 
 ### State Machine Breaking Changes
 
+- (earn, savings) Return Savings-backed vault assets to current shareholders and direct deposits to their owners at the upgrade. Preserve each denomination, including validator-specific bKAVA. Leave unmatched balances in Earn's Savings deposit and keep HARD-backed positions intact. Emit `earn_position_settled`, `earn_vault_settled` and `savings_deposit_settled` events.
 - (swap) Retire Kava Swap and return both reserves of each pool to its recorded liquidity providers at the upgrade. Allocate each asset by share, distribute remaining base units by largest remainder and break ties by ascending address bytes. Emit `swap_position_settled` and `swap_pool_settled` events.
 - (cometbft) Upgrade to v0.37.18-kava.3. Validators must switch together at the v0.29 upgrade because older binaries can reject blocks proposed with the corrected timestamp.
 - (committee) Retire token-weighted committees and close their outstanding proposals as failed. Keep member voting, KAVA governance and all token balances unchanged.

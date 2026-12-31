@@ -13,13 +13,15 @@ import (
 	bep3 "github.com/kava-labs/kava/x/bep3/types"
 	"github.com/kava-labs/kava/x/committee"
 	committeetypes "github.com/kava-labs/kava/x/committee/types"
+	earnsettlement "github.com/kava-labs/kava/x/earn/settlement"
 	earn "github.com/kava-labs/kava/x/earn/types"
+	hard "github.com/kava-labs/kava/x/hard/types"
 	incentive "github.com/kava-labs/kava/x/incentive/types"
 	liquid "github.com/kava-labs/kava/x/liquid/types"
 	router "github.com/kava-labs/kava/x/router/types"
 	savings "github.com/kava-labs/kava/x/savings/types"
 	swapv2 "github.com/kava-labs/kava/x/swap/migrations/v2"
-	"github.com/kava-labs/kava/x/swap/settlement"
+	swapsettlement "github.com/kava-labs/kava/x/swap/settlement"
 	swap "github.com/kava-labs/kava/x/swap/types"
 )
 
@@ -48,25 +50,35 @@ func (app *App) migrateV029(ctx sdk.Context, from module.VersionMap) (module.Ver
 		ctx.KVStore(app.keys[paramtypes.StoreKey]), app.accountKeeper); err != nil {
 		return nil, fmt.Errorf("verify BEP3 upgrade state: %w", err)
 	}
-	// The SDK initializes a missing module from genesis and skips migrations
-	// for a newer version. Either would bypass Committee permission cleanup.
+	// The SDK initializes missing modules from genesis and skips migrations
+	// for newer versions. Check the source versions before moving any funds.
 	if v := from[committeetypes.ModuleName]; v == 0 || v > committee.ConsensusVersion {
 		return nil, fmt.Errorf("unexpected Committee consensus version %d", v)
+	}
+	current := app.mm.GetVersionMap()
+	for _, name := range []string{earn.ModuleName, savings.ModuleName, hard.ModuleName, liquid.ModuleName} {
+		if v := from[name]; v == 0 || v > current[name] {
+			return nil, fmt.Errorf("unexpected %s consensus version %d", name, v)
+		}
 	}
 	key := app.keys[swap.StoreKey]
 	if err := swapv2.CheckVersion(ctx, from[swap.ModuleName], ctx.KVStore(key),
 		ctx.KVStore(app.keys[paramtypes.StoreKey]), app.accountKeeper, app.bankKeeper); err != nil {
 		return nil, fmt.Errorf("verify Swap upgrade state: %w", err)
 	}
+	// Final token votes use opening balances even if Swap is already retired.
+	// The Committee migration will find no token committees left to close.
+	if err := app.committeeKeeper.RetireTokenCommittees(ctx, app.bankKeeper); err != nil {
+		return nil, fmt.Errorf("retire token committees: %w", err)
+	}
 	if from[swap.ModuleName] == 1 {
-		// Final token votes use opening balances. The registered Committee
-		// migration will find no token committees left to close.
-		if err := app.committeeKeeper.RetireTokenCommittees(ctx, app.bankKeeper); err != nil {
-			return nil, fmt.Errorf("retire token committees: %w", err)
-		}
-		if err := settlement.SettlePools(ctx, key, app.appCodec, app.accountKeeper, app.bankKeeper); err != nil {
+		if err := swapsettlement.SettlePools(ctx, key, app.appCodec, app.accountKeeper, app.bankKeeper); err != nil {
 			return nil, fmt.Errorf("settle Swap: %w", err)
 		}
+	}
+	// Savings v2 retired a parameter. Both versions can still hold deposits.
+	if err := app.savingsSettlement().Settle(ctx); err != nil {
+		return nil, fmt.Errorf("settle Savings: %w", err)
 	}
 
 	versions, err := app.mm.RunMigrations(ctx, app.configurator, from)
@@ -110,6 +122,13 @@ func (app *App) migrateV029(ctx sdk.Context, from module.VersionMap) (module.Ver
 		}
 	}
 	return versions, nil
+}
+
+func (app *App) savingsSettlement() earnsettlement.SavingsSettlement {
+	return earnsettlement.SavingsSettlement{
+		EarnKey: app.keys[earn.StoreKey], SavingsKey: app.keys[savings.StoreKey], HardKey: app.keys[hard.StoreKey],
+		Codec: app.appCodec, Vaults: &app.earnKeeper, Accounts: app.accountKeeper, Bank: app.bankKeeper,
+	}
 }
 
 func burnUndelegateSigning() evmtypes.EIP712AllowedMsg {

@@ -138,7 +138,7 @@ func seedBKAVAWithBacking(
 	require.NoError(t, funds.FundAccount(ctx, f.alice.addr, sdk.NewCoins(ukava(2_000_000), f.coin(6))))
 	require.NoError(t, funds.FundAccount(ctx, f.bob, sdk.NewCoins(ukava(1_000_000))))
 	require.NoError(t, funds.FundModuleAccount(ctx, savings.ModuleAccountName, sdk.NewCoins(f.coin(19))))
-	earnAddr := app.accountKeeper.GetModuleAddress(earn.ModuleName)
+	earnAddr := app.accountKeeper.GetModuleAccount(ctx, earn.ModuleName).GetAddress()
 	app.savingsKeeper.SetDeposit(ctx, savings.NewDeposit(f.alice.addr, sdk.NewCoins(f.coin(4))))
 	app.savingsKeeper.SetDeposit(ctx, savings.NewDeposit(earnAddr, sdk.NewCoins(f.coin(15))))
 	app.earnKeeper.SetVaultRecord(ctx, earn.NewVaultRecord(f.denom, sdk.NewDec(12_000_000)))
@@ -195,6 +195,24 @@ func (f bkavaFixture) check(t *testing.T, app *App, ctx sdk.Context, want bkavaP
 	}
 
 	f.checkVotingPower(t, app, ctx, 20-want.unbonding)
+}
+
+// Settlement returns Alice's direct deposit and vault allocation, and
+// Bob's vault allocation. Their bKAVA remains backed on the same validator.
+func (f bkavaFixture) checkReturned(t *testing.T, app *App, ctx sdk.Context) {
+	t.Helper()
+	require.Equal(t, f.coin(20), app.bankKeeper.GetBalance(ctx, f.alice.addr, f.denom))
+	require.Equal(t, f.coin(5), app.bankKeeper.GetBalance(ctx, f.bob, f.denom))
+	require.Equal(t, f.coin(25), app.bankKeeper.GetSupply(ctx, f.denom))
+	require.Empty(t, app.savingsKeeper.GetAllDeposits(ctx))
+	require.Empty(t, app.earnKeeper.GetAllVaultShareRecords(ctx))
+	require.Empty(t, app.earnKeeper.GetAllVaultRecords(ctx))
+	backer := app.accountKeeper.GetModuleAddress(liquid.ModuleAccountName)
+	d, ok := app.stakingKeeper.GetDelegation(ctx, backer, f.alice.validator)
+	require.True(t, ok)
+	require.Equal(t, sdk.NewDec(25_000_000), d.Shares)
+	f.checkVotingPower(t, app, ctx, 20)
+	checkSavingsInvariants(t, app, ctx)
 }
 
 func (f bkavaFixture) checkVotingPower(t *testing.T, app *App, ctx sdk.Context, aliceBKAVA int64) {

@@ -6,62 +6,20 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
-	"runtime"
 	"slices"
 	"testing"
-	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
-	"github.com/cosmos/cosmos-sdk/types/module"
 	"github.com/stretchr/testify/require"
 
 	"github.com/kava-labs/kava/x/earn/settlement"
 	earn "github.com/kava-labs/kava/x/earn/types"
 	savings "github.com/kava-labs/kava/x/savings/types"
+	swap "github.com/kava-labs/kava/x/swap/types"
 )
 
-// Settle against the actual upgrade input in a disposable branch. Use
-// post-Swap balances as the baseline since a wallet can own both positions.
-// The ordinary upgrade still checks the original custody through restart.
-func checkSavingsTrial(t *testing.T, app *App, ctx sdk.Context, from module.VersionMap, opening earnInventory) {
-	t.Helper()
-	parent := slices.Clone(ctx.EventManager().Events())
-	before, _ := ctx.WithGasMeter(sdk.NewInfiniteGasMeter()).WithBlockGasMeter(sdk.NewInfiniteGasMeter()).CacheContext()
-	require.NoError(t, beforeSavings(app, before, from))
-	require.Equal(t, opening, mustReadEarnCustody(t, app, before))
-	after, _ := before.CacheContext()
-	after = after.WithGasMeter(sdk.NewInfiniteGasMeter())
-	var start, end runtime.MemStats
-	runtime.ReadMemStats(&start)
-	begin := time.Now()
-	err := savingsSettlement(app).Settle(after, opening.unmatched)
-	elapsed := time.Since(begin)
-	runtime.ReadMemStats(&end)
-	require.NoError(t, err)
-	gas := after.GasMeter().GasConsumed()
-	events := after.EventManager().Events()
-	result := expectedSavingsReturns(app, before, opening)
-	require.Len(t, events, len(result.events))
-	for i, want := range result.events {
-		require.Equal(t, want, events[i], "Savings event %d", i)
-	}
-	checkSavingsRecords(t, app, before, after, opening)
-	count, hash := result.checkBalances(t, app, before, after, opening.bank)
-	indexed := sdk.MarkEventsToIndex(events.ToABCIEvents(), nil)
-	size := (&abci.ResponseBeginBlock{Events: indexed}).Size()
-	retained := sha256.New()
-	for _, coin := range app.savingsKeeper.GetSavingsModuleAccountBalances(after) {
-		fmt.Fprintln(retained, coin)
-	}
-	require.Equal(t, parent, ctx.EventManager().Events())
-	fmt.Printf("Savings trial height=%d vaults=%d positions=%d direct=%d sends=%d receipts=%d events=%d bytes=%d "+
-		"events_sha256=%x receipts_sha256=%x retained_sha256=%x gas=%d elapsed_us=%d allocated_bytes=%d\n",
-		ctx.BlockHeight(), len(opening.allocations), result.positions, result.direct, result.sends, count, len(events), size,
-		savingsEventHash(events), hash, retained.Sum(nil), gas, elapsed.Microseconds(), end.TotalAlloc-start.TotalAlloc)
-}
-
-func savingsEventHash(events sdk.Events) []byte {
+func logSavingsEvents(height int64, events []abci.Event, saved savingsReturns, opening earnInventory) {
 	h := sha256.New()
 	for _, ev := range events {
 		switch ev.Type {
@@ -73,12 +31,15 @@ func savingsEventHash(events sdk.Events) []byte {
 			fmt.Fprintln(h)
 		}
 	}
-	return h.Sum(nil)
+	fmt.Printf("Savings events height=%d vaults=%d positions=%d direct=%d sends=%d count=%d bytes=%d events_sha256=%x\n",
+		height, len(opening.allocations), saved.positions, saved.direct, saved.sends, len(events),
+		(&abci.ResponseBeginBlock{Events: events}).Size(), h.Sum(nil))
 }
 
 func checkSavingsRecords(t *testing.T, app *App, before, after sdk.Context, opening earnInventory) {
 	t.Helper()
 	checkSavingsInvariants(t, app, after)
+	requireRetiredSubspace(t, app, after, savings.ModuleName)
 	left := mustReadEarnCustody(t, app, after)
 	require.Equal(t, opening.unmatched.String(), left.bank.String())
 	require.Equal(t, opening.unmatched.String(), left.saved.String())
@@ -93,6 +54,13 @@ func checkSavingsRecords(t *testing.T, app *App, before, after sdk.Context, open
 	require.Equal(t, lent, actual)
 	// Filtering the original records checks the identity of every remaining
 	// owner and the exact shares within mixed records, not only HARD totals.
+	var vaults earn.VaultRecords
+	for _, r := range app.earnKeeper.GetAllVaultRecords(before) {
+		if opening.vaults[r.TotalShares.Denom].strategy == earn.STRATEGY_TYPE_HARD {
+			vaults = append(vaults, r)
+		}
+	}
+	require.Equal(t, vaults, app.earnKeeper.GetAllVaultRecords(after))
 	var want earn.VaultShareRecords
 	for _, r := range app.earnKeeper.GetAllVaultShareRecords(before) {
 		r.Shares = slices.DeleteFunc(r.Shares, func(v earn.VaultShare) bool {
@@ -110,43 +78,80 @@ func checkSavingsRecords(t *testing.T, app *App, before, after sdk.Context, open
 	}
 }
 
-// Build a separate balance reference with one net transfer per owner.
-// Compare the full bKAVA holder index and Liquid delegations by validator.
-func (r savingsReturns) checkBalances(
-	t *testing.T, app *App, before, after sdk.Context, balances sdk.Coins,
-) (int, []byte) {
+// Project one net transfer per wallet from each module in discarded stores.
+// This reference omits the per-position transfers and all settlement code.
+func projectReturns(
+	t *testing.T, app *App, before sdk.Context, module string, wallets map[string]sdk.Coins, denoms []string,
+) sdk.Context {
 	t.Helper()
-	ref, _ := before.CacheContext()
-	receipts, hash := expectWalletReturns(t, app, before, swapReturns{}, r)(app, after)
-	wallets := make(map[string]sdk.Coins)
-	for _, raw := range slices.Sorted(maps.Keys(r.wallets)) {
-		addr := sdk.AccAddress(raw)
-		coins := r.wallets[raw]
+	after, _ := before.CacheContext()
+	for _, owner := range slices.Sorted(maps.Keys(wallets)) {
+		coins := wallets[owner]
 		if !coins.Empty() {
-			require.NoError(t, app.bankKeeper.SendCoinsFromModuleToAccount(ref, savings.ModuleName, addr, coins))
+			addr, err := sdk.AccAddressFromBech32(owner)
+			require.NoError(t, err)
+			require.NoError(t, app.bankKeeper.SendCoinsFromModuleToAccount(after, module, addr, coins))
 		}
-		wallets[addr.String()] = coins
 	}
+	sender := app.accountKeeper.GetModuleAddress(module)
+	checkConversionReturns(t, app, before, after, sender, wallets, denoms)
+	return after
+}
+
+// Use the last pre-upgrade commit on both process starts. Check the aggregate
+// wallet changes, each module's contribution and the full bKAVA holder index.
+func expectSettledReturns(
+	t *testing.T, app *App, before sdk.Context, pools swapReturns, saved savingsReturns,
+	want bep3Snapshot, custody bkavaInventory,
+) func(sdk.Context) {
+	t.Helper()
+	before = before.WithGasMeter(sdk.NewInfiniteGasMeter()).WithBlockGasMeter(sdk.NewInfiniteGasMeter())
+	combined := expectWalletReturns(t, app, before, pools, saved)
+	swapAddr := app.accountKeeper.GetModuleAddress(swap.ModuleName)
 	sender := app.accountKeeper.GetModuleAddress(savings.ModuleName)
-	require.Equal(t, app.bankKeeper.GetAllBalances(ref, sender), app.bankKeeper.GetAllBalances(after, sender))
+	total := app.bankKeeper.GetAllBalances(before, sender).Add(app.bankKeeper.GetAllBalances(before, swapAddr)...)
 	denoms := slices.Clone(legacyBEP3Denoms)
 	for _, pair := range app.evmutilKeeper.GetParams(before).EnabledConversionPairs {
-		if balances.AmountOf(pair.Denom).IsPositive() && !slices.Contains(denoms, pair.Denom) {
+		if total.AmountOf(pair.Denom).IsPositive() && !slices.Contains(denoms, pair.Denom) {
 			denoms = append(denoms, pair.Denom)
 		}
 	}
-	checkConversionReturns(t, app, before, after, sender, wallets, denoms)
-	old, err := readBKAVACustody(app, before)
-	require.NoError(t, err)
-	now, err := readBKAVACustody(app, after)
-	require.NoError(t, err)
-	require.Len(t, now.byDenom, len(old.byDenom))
-	for _, denom := range slices.Sorted(maps.Keys(old.byDenom)) {
-		want, got := old.byDenom[denom], now.byDenom[denom]
-		require.NotNil(t, got)
-		require.Equal(t, want.delegated, got.delegated)
-		require.Equal(t, want.supply, got.supply)
+	postSwap := projectReturns(t, app, before, swap.ModuleName, pools.wallets, denoms)
+	require.Empty(t, app.bankKeeper.GetAllBalances(postSwap, swapAddr))
+	onlySavings := expectWalletReturns(t, app, postSwap, swapReturns{}, saved)
+	wallets := make(map[string]sdk.Coins, len(saved.wallets))
+	for raw, coins := range saved.wallets {
+		wallets[sdk.AccAddress(raw).String()] = coins
 	}
-	require.Equal(t, readBKAVAOwners(t, app, ref, old), readBKAVAOwners(t, app, after, now))
-	return receipts, hash
+	ref := projectReturns(t, app, postSwap, savings.ModuleName, wallets, denoms)
+	owners := readBKAVAOwners(t, app, ref, custody)
+	// Only the native holder index of each conversion pair can change.
+	for i, denom := range legacyBEP3Denoms {
+		c := readBEP3Conversion(t, app, ref, denom)
+		require.Equal(t, want.conversions[i].bep3Backing, c.bep3Backing)
+		want.conversions[i] = c
+	}
+	extra := make([]bep3Conversion, 0, len(denoms)-len(legacyBEP3Denoms))
+	for _, denom := range denoms[len(legacyBEP3Denoms):] {
+		extra = append(extra, readBEP3Conversion(t, app, ref, denom))
+	}
+	return func(ctx sdk.Context) {
+		t.Helper()
+		ctx = ctx.WithGasMeter(sdk.NewInfiniteGasMeter())
+		require.Equal(t, want, replayBEP3(t, app, ctx, false))
+		for _, c := range extra {
+			require.Equal(t, c, readBEP3Conversion(t, app, ctx, c.bank.Denom))
+		}
+		require.Equal(t, app.bankKeeper.GetAllBalances(ref, sender), app.bankKeeper.GetAllBalances(ctx, sender))
+		got, err := readBKAVACustody(app, ctx)
+		require.NoError(t, err)
+		require.Equal(t, custody, got)
+		require.Equal(t, owners, readBKAVAOwners(t, app, ctx, got))
+		n, hash := combined(app, ctx)
+		fmt.Printf("Combined returns height=%d receipts=%d receipts_sha256=%x\n", ctx.BlockHeight(), n, hash)
+		n, hash = onlySavings(app, ctx)
+		retained := app.savingsKeeper.GetSavingsModuleAccountBalances(ctx)
+		fmt.Printf("Savings settlement height=%d receipts=%d receipts_sha256=%x retained=%q\n",
+			ctx.BlockHeight(), n, hash, retained)
+	}
 }
