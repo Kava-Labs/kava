@@ -59,14 +59,24 @@ func TestSettleSavingsEmptyAndDirect(t *testing.T) {
 	s := savingsSettlement(a)
 	earn := s.Accounts.GetModuleAddress(types.ModuleName)
 	require.Nil(t, s.Accounts.GetAccount(ctx, earn))
-	require.NoError(t, s.Settle(ctx, nil))
+	require.NoError(t, s.Settle(ctx))
 	require.Empty(t, ctx.EventManager().Events())
 
 	deposit := sdk.NewCoins(amount("ukava", 3))
 	require.NoError(t, a.FundAccount(ctx, address(1), deposit))
 	require.NoError(t, a.FundModuleAccount(ctx, savings.ModuleName, deposit))
 	a.GetSavingsKeeper().SetDeposit(ctx, savings.NewDeposit(address(1), deposit))
-	require.NoError(t, s.Settle(ctx, nil))
+	// A first bank transfer to an unused Earn address creates a base account.
+	idle, _ := ctx.CacheContext()
+	require.NoError(t, a.GetBankKeeper().SendCoins(idle, address(1), earn, deposit))
+	account := s.Accounts.GetAccount(idle, earn)
+	require.IsType(t, &auth.BaseAccount{}, account)
+	require.NoError(t, s.Settle(idle))
+	require.Equal(t, account, s.Accounts.GetAccount(idle, earn))
+	require.Equal(t, deposit, s.Bank.GetAllBalances(idle, earn))
+	require.Equal(t, deposit, s.Bank.GetAllBalances(idle, address(1)))
+
+	require.NoError(t, s.Settle(ctx))
 	require.Equal(t, deposit.Add(deposit...), s.Bank.GetAllBalances(ctx, address(1)))
 	require.Empty(t, a.GetSavingsKeeper().GetAllDeposits(ctx))
 	require.Nil(t, s.Accounts.GetAccount(ctx, earn))
@@ -125,7 +135,7 @@ func TestSettleSavings(t *testing.T) {
 		vesting.Periods{{Length: 3600, Amount: sdk.NewCoins(amount("ukava", 9))}})
 	ak.SetAccount(ctx, locked)
 	before := snapshot(a, ctx)
-	require.NoError(t, s.Settle(ctx, retained))
+	require.NoError(t, s.Settle(ctx))
 	require.Equal(t, locked, ak.GetAccount(ctx, address(1)))
 	require.Equal(t, "1bnb,9ukava,2usdx", s.Bank.SpendableCoins(ctx, address(1)).String())
 	require.Equal(t, "9ukava", s.Bank.GetAllBalances(ctx, address(2)).String())
@@ -174,7 +184,7 @@ func TestSettleSavings(t *testing.T) {
 		send(1, "3ukava,2usdx"), direct(1, "3ukava,2usdx"), send(4, "1bnb"), direct(4, "1bnb"),
 	}, events)
 	all := slices.Clone(ctx.EventManager().Events())
-	require.NoError(t, s.Settle(ctx, retained))
+	require.NoError(t, s.Settle(ctx))
 	require.Equal(t, after, snapshot(a, ctx))
 	require.Equal(t, all, ctx.EventManager().Events())
 }
@@ -192,13 +202,71 @@ func TestSettleSavingsNoRetainedBalance(t *testing.T) {
 	require.True(t, ok)
 	d.Amount = d.Amount.Add(coins...)
 	k.SetDeposit(ctx, d)
-	require.NoError(t, s.Settle(ctx, nil))
+	require.NoError(t, s.Settle(ctx))
 	require.Empty(t, k.GetAllDeposits(ctx))
 	require.Empty(t, s.Bank.GetAllBalances(ctx, s.Accounts.GetModuleAddress(savings.ModuleName)))
 	require.Equal(t, d.Amount.Add(amount("ukava", 9)), s.Bank.GetAllBalances(ctx, address(4)))
 	after := snapshot(a, ctx)
-	require.NoError(t, s.Settle(ctx, nil))
+	require.NoError(t, s.Settle(ctx))
 	require.Equal(t, after, snapshot(a, ctx))
+}
+
+// A final legacy withdrawal can leave any denomination in Earn's Savings
+// deposit. Reopening one of those vaults before the upgrade gives its full
+// balance to the current shareholders. A direct deposit is always separate.
+func TestSettleSavingsResiduals(t *testing.T) {
+	a, parent, previous := setupSavings(t)
+	s := savingsSettlement(a)
+	earn := a.GetEarnKeeper()
+	k := a.GetSavingsKeeper()
+	module := s.Accounts.GetModuleAddress(types.ModuleName)
+	sender := s.Accounts.GetModuleAddress(savings.ModuleName)
+	denom := previous[0].Denom
+	other := liquid.GetLiquidStakingTokenDenom("bkava", sdk.ValAddress(address(9)))
+	const stableDenom = "erc20/multichain/usdc"
+	for _, reopen := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reopened=%t", reopen), func(t *testing.T) {
+			c, _ := parent.CacheContext()
+			residual := sdk.NewCoins(amount(other, 1), amount(stableDenom, 17))
+			d, ok := k.GetDeposit(c, module)
+			require.True(t, ok)
+			d.Amount = d.Amount.Add(residual...)
+			direct := sdk.NewCoins(amount(other, 4), amount(stableDenom, 9))
+			k.SetDeposit(c, savings.NewDeposit(address(3), direct))
+			require.NoError(t, a.FundModuleAccount(c, savings.ModuleName, residual.Add(direct...)))
+			want := residual.Add(previous...)
+			credit := direct
+			if reopen {
+				// Seven new units enter a vault with two already in custody.
+				p := earn.GetParams(c)
+				p.AllowedVaults = append(p.AllowedVaults, types.AllowedVault{
+					Denom: "bkava", Strategies: types.StrategyTypes{types.STRATEGY_TYPE_SAVINGS},
+				})
+				earn.SetParams(c, p)
+				v := types.NewVaultRecord(denom, sdk.NewDec(7))
+				earn.SetVaultRecord(c, v)
+				r, ok := earn.GetVaultShareRecord(c, address(3))
+				require.True(t, ok)
+				r.Shares = r.Shares.Add(v.TotalShares)
+				earn.SetVaultShareRecord(c, r)
+				require.NoError(t, a.FundModuleAccount(c, savings.ModuleName, sdk.NewCoins(amount(denom, 7))))
+				d.Amount = d.Amount.Add(amount(denom, 7))
+				want = residual
+				credit = direct.Add(amount(denom, 9))
+			}
+			k.SetDeposit(c, d)
+			before := s.Bank.GetAllBalances(c, address(3))
+			require.NoError(t, s.Settle(c))
+			require.Equal(t, want, s.Bank.GetAllBalances(c, sender))
+			require.Equal(t, savings.Deposits{savings.NewDeposit(module, want)}, k.GetAllDeposits(c))
+			// The existing ukava vault also pays this owner one unit.
+			require.Equal(t, before.Add(credit...).Add(amount("ukava", 1)), s.Bank.GetAllBalances(c, address(3)))
+			again, _ := c.CacheContext()
+			require.NoError(t, s.Settle(again))
+			require.Empty(t, again.EventManager().Events())
+			require.Equal(t, snapshot(a, c), snapshot(a, again))
+		})
+	}
 }
 
 func snapshot(a *app.TestApp, ctx sdk.Context) map[string]map[string][]byte {
@@ -246,7 +314,7 @@ func (b *testBank) SendCoinsFromModuleToAccount(ctx sdk.Context, from string, to
 }
 
 func TestSettleSavingsRollback(t *testing.T) {
-	a, parent, retained := setupSavings(t)
+	a, parent, _ := setupSavings(t)
 	ak := a.GetAccountKeeper()
 	earn := a.GetEarnKeeper()
 	module := ak.GetModuleAddress(types.ModuleName)
@@ -307,6 +375,15 @@ func TestSettleSavingsRollback(t *testing.T) {
 		{"absent owner shares", "unaccounted", 0, func(c sdk.Context, _ *testBank) {
 			earn.DeleteVaultShareRecord(c, address(2))
 		}},
+		{"owner without vault", "shares without a vault", 0, func(c sdk.Context, _ *testBank) {
+			earn.DeleteVaultRecord(c, "bnb")
+		}},
+		{"both strategies back one vault", "invalid HARD backing", 0, func(c sdk.Context, _ *testBank) {
+			d, _ := a.GetSavingsKeeper().GetDeposit(c, module)
+			d.Amount = d.Amount.Add(amount(hardDenom, 1))
+			a.GetSavingsKeeper().SetDeposit(c, d)
+			require.NoError(t, a.FundModuleAccount(c, savings.ModuleName, sdk.NewCoins(amount(hardDenom, 1))))
+		}},
 		{"wrong HARD supply", "unaccounted", 0, func(c sdk.Context, _ *testBank) {
 			earn.SetVaultRecord(c, types.NewVaultRecord(hardDenom, sdk.NewDec(8)))
 		}},
@@ -346,6 +423,11 @@ func TestSettleSavingsRollback(t *testing.T) {
 		{"zero HARD factor", "invalid HARD interest factor", 0, func(c sdk.Context, _ *testBank) {
 			d, _ := a.GetHardKeeper().GetDeposit(c, module)
 			d.Index[0].Value = sdk.ZeroDec()
+			a.GetHardKeeper().SetDeposit(c, d)
+		}},
+		{"duplicate HARD factor", "invalid Earn HARD deposit", 0, func(c sdk.Context, _ *testBank) {
+			d, _ := a.GetHardKeeper().GetDeposit(c, module)
+			d.Index = append(d.Index, d.Index[0])
 			a.GetHardKeeper().SetDeposit(c, d)
 		}},
 		{"unassigned HARD deposit", "unmatched Earn HARD", 0, func(c sdk.Context, _ *testBank) {
@@ -425,24 +507,10 @@ func TestSettleSavingsRollback(t *testing.T) {
 			c.EventManager().EmitEvent(sdk.NewEvent("earlier"))
 			before := snapshot(a, c)
 			events := slices.Clone(c.EventManager().Events())
-			require.ErrorContains(t, s.Settle(c, retained), tc.want)
+			require.ErrorContains(t, s.Settle(c), tc.want)
 			require.Equal(t, tc.sends, b.sends)
 			require.Equal(t, before, snapshot(a, c))
 			require.Equal(t, events, c.EventManager().Events())
 		})
-	}
-	for _, unexpected := range []sdk.Coins{
-		nil, {amount(retained[0].Denom, 3)}, {{Denom: "ukava"}}, {amount("ukava", 2)},
-		{amount(liquid.GetLiquidStakingTokenDenom("bkava", sdk.ValAddress(address(9))), 2)},
-	} {
-		c, _ := parent.CacheContext()
-		s := savingsSettlement(a)
-		b := &testBank{BankKeeper: s.Bank}
-		s.Bank = b
-		before := snapshot(a, c)
-		require.Error(t, s.Settle(c, unexpected))
-		require.Zero(t, b.sends)
-		require.Equal(t, before, snapshot(a, c))
-		require.Empty(t, c.EventManager().Events())
 	}
 }

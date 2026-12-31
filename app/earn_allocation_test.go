@@ -204,7 +204,7 @@ func TestEarnAllocationQuotes(t *testing.T) {
 
 		inv := mustReadEarnCustody(t, app, ctx)
 		after, _ := ctx.CacheContext()
-		require.NoError(t, savingsSettlement(app).Settle(after, nil))
+		require.NoError(t, app.savingsSettlement().Settle(after))
 		for i, amount := range []int64{2, 2, 1} {
 			owner := sdk.AccAddress(bytes.Repeat([]byte{byte(i + 1)}, 20))
 			require.Equal(t, sdk.NewInt64Coin(denom, amount), app.bankKeeper.SpendableCoin(after, owner, denom))

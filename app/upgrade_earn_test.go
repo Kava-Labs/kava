@@ -69,8 +69,14 @@ func TestV029EarnGovernance(t *testing.T) {
 		require.NoError(t, err)
 		exit, err := gov.NewLegacyContent(withdraw, authority.String())
 		require.NoError(t, err)
-		start, end := ctx.BlockTime(), ctx.BlockTime().Add(time.Second)
+		start := ctx.BlockTime()
 		for i, msg := range []sdk.Msg{entry, exit} {
+			// Withdraw the fund's position at U-1. Keep the queued
+			// deposit active until EndBlock at the upgrade height.
+			end := start.Add(time.Second)
+			if i == 0 {
+				end = start.Add(7 * time.Second)
+			}
 			id := uint64(i + 1)
 			p, err := gov.NewProposal([]sdk.Msg{msg}, id, start, end, "", "Earn", "Pending proposal", authority)
 			require.NoError(t, err)
@@ -86,12 +92,18 @@ func TestV029EarnGovernance(t *testing.T) {
 		versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
 		versions[savings.ModuleName] = 1
 		app.upgradeKeeper.SetModuleVersionMap(ctx, versions)
-		require.NoError(t, app.upgradeKeeper.ScheduleUpgrade(ctx, upgrade.Plan{Name: t.Name(), Height: header.Height + 1}))
+		// Paying the fund directly would bypass Distribution's fee pool.
+		// Require the governance withdrawal to resolve it before settlement.
+		trial, _ := ctx.CacheContext()
+		unchanged := expectVaultsUnchanged(t, app, ctx)
+		_, err = app.runV029Upgrade(trial, versions, liquidRewardFunding{})
+		require.ErrorContains(t, err, "module owner "+fund.GetAddress().String())
+		require.Empty(t, trial.EventManager().Events())
+		unchanged(trial)
+		require.NoError(t, app.upgradeKeeper.ScheduleUpgrade(ctx, upgrade.Plan{Name: t.Name(), Height: header.Height + 2}))
 		app.EndBlock(abci.RequestEndBlock{Height: header.Height})
 		app.Commit()
-		calls := registerRehearsalUpgrade(app, t.Name())
 		ctx = nextProtocolBlock(t, app, &header, votes)
-		require.Equal(t, 1, *calls)
 		before := app.distrKeeper.GetFeePool(ctx).CommunityPool
 		balance := app.bankKeeper.GetAllBalances(ctx, pool.GetAddress())
 		require.ErrorIs(t, deposit.ValidateBasic(), sdkerrors.ErrNotSupported)
@@ -105,7 +117,7 @@ func TestV029EarnGovernance(t *testing.T) {
 		app.EndBlock(abci.RequestEndBlock{Height: header.Height})
 		app.Commit()
 		ctx = app.NewContext(true, header)
-		for i, status := range []gov.ProposalStatus{gov.StatusFailed, gov.StatusPassed} {
+		for i, status := range []gov.ProposalStatus{gov.StatusVotingPeriod, gov.StatusPassed} {
 			p, found := app.govKeeper.GetProposal(ctx, uint64(i+1))
 			require.True(t, found)
 			require.Equal(t, status, p.Status)
@@ -117,5 +129,26 @@ func TestV029EarnGovernance(t *testing.T) {
 		require.False(t, found)
 		_, found = app.savingsKeeper.GetDeposit(ctx, app.accountKeeper.GetModuleAddress(earn.ModuleName))
 		require.False(t, found)
+
+		calls := registerRehearsalUpgrade(app, t.Name())
+		ctx = nextProtocolBlock(t, app, &header, votes)
+		require.Equal(t, 1, *calls)
+		requireRetiredSubspace(t, app, ctx, savings.ModuleName)
+		require.Empty(t, app.savingsKeeper.GetAllDeposits(ctx))
+		require.ErrorIs(t, handler(ctx, deposit), sdkerrors.ErrNotSupported)
+		before = app.distrKeeper.GetFeePool(ctx).CommunityPool
+		balance = app.bankKeeper.GetAllBalances(ctx, pool.GetAddress())
+		app.EndBlock(abci.RequestEndBlock{Height: header.Height})
+		app.Commit()
+		ctx = app.NewContext(true, header)
+		p, found := app.govKeeper.GetProposal(ctx, 1)
+		require.True(t, found)
+		require.Equal(t, gov.StatusFailed, p.Status)
+		require.Equal(t, before, app.distrKeeper.GetFeePool(ctx).CommunityPool)
+		require.Equal(t, balance, app.bankKeeper.GetAllBalances(ctx, pool.GetAddress()))
+		require.Empty(t, app.bankKeeper.GetAllBalances(ctx, fund.GetAddress()))
+		_, found = app.earnKeeper.GetVaultAccountShares(ctx, fund.GetAddress())
+		require.False(t, found)
+		require.Empty(t, app.savingsKeeper.GetAllDeposits(ctx))
 	})
 }

@@ -16,7 +16,6 @@ import (
 	upgrade "github.com/cosmos/cosmos-sdk/x/upgrade/types"
 	"github.com/stretchr/testify/require"
 
-	earn "github.com/kava-labs/kava/x/earn/types"
 	liquid "github.com/kava-labs/kava/x/liquid/types"
 )
 
@@ -39,8 +38,6 @@ func newCreditedWallet(t *testing.T, afterRestart bool) *creditedWallet {
 	w.run(func(app *App) {
 		w.header, w.votes = initInternalTestnet(t, app, g)
 		ctx := nextProtocolBlock(t, app, &w.header, w.votes)
-		// The synthetic deposit bypasses the usual creation of the Earn account.
-		require.NotNil(t, app.accountKeeper.GetModuleAccount(ctx, earn.ModuleName))
 		// Repair must supply one missing KAVA of backing before the first exit.
 		w.bkavaFixture = seedBKAVAWithBacking(t, app, ctx, cfg.TxConfig, 24_000_000)
 		funds := TestApp{App: *app}
@@ -70,7 +67,7 @@ func newCreditedWallet(t *testing.T, afterRestart bool) *creditedWallet {
 func (w *creditedWallet) block(t *testing.T, deliver func(*App, sdk.Context)) {
 	t.Helper()
 	w.run(func(app *App) {
-		app.upgradeKeeper.SetUpgradeHandler(t.Name(), savingsUpgradeHandler(app, nil, w.funding))
+		registerFundedUpgrade(app, t.Name(), w.funding)
 		ctx := nextProtocolBlock(t, app, &w.header, w.votes)
 		require.Equal(t, w.upgradeHeight, app.upgradeKeeper.GetDoneHeight(ctx, t.Name()))
 		if deliver != nil {

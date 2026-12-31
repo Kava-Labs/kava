@@ -99,12 +99,21 @@ func readEarnCustody(app *App, ctx sdk.Context) (earnInventory, error) {
 		}
 		missingIndex := slices.ContainsFunc(d.Index, func(f hard.SupplyInterestFactor) bool { return f.Value.IsNil() })
 		if !bytes.Equal(d.Depositor, depositor) || d.Amount.Empty() || slices.ContainsFunc(d.Amount, missingCoinAmount) ||
-			missingIndex || d.Validate() != nil {
+			missingIndex || len(d.Index) != len(d.Amount) || d.Validate() != nil {
 			return earnInventory{}, fmt.Errorf("invalid Earn HARD deposit")
+		}
+		for _, coin := range d.Amount {
+			index, found := d.Index.GetInterestFactor(coin.Denom)
+			if !found || index.LT(sdk.OneDec()) {
+				return earnInventory{}, fmt.Errorf("invalid HARD interest factor for %s", coin.Denom)
+			}
+			if inv.saved.AmountOf(coin.Denom).IsPositive() {
+				return earnInventory{}, fmt.Errorf("conflicting Earn backing for %s", coin.Denom)
+			}
 		}
 		inv.hardSupply = d.Amount
 	}
-	if !inv.saved.Empty() || !inv.hardSupply.Empty() || !inv.earnBank.Empty() {
+	if !inv.saved.Empty() || !inv.hardSupply.Empty() {
 		acc, ok := app.accountKeeper.GetAccount(ctx, depositor).(auth.ModuleAccountI)
 		if !ok || acc.GetName() != earn.ModuleName {
 			return earnInventory{}, fmt.Errorf("missing Earn module account")
@@ -187,8 +196,11 @@ func (inv *earnInventory) readVaults(app *App, ctx sdk.Context) error {
 		remaining[strategy] = remaining[strategy].Sub(sdk.NewCoin(denom, amount))
 		inv.vaults[denom] = &earnVault{strategy: strategy, shares: v.TotalShares.Amount, floored: sdk.ZeroInt()}
 	}
-	if extra := remaining[earn.STRATEGY_TYPE_HARD]; !extra.Empty() {
-		return fmt.Errorf("unmatched Earn HARD deposit: %s", extra)
+	for _, coin := range remaining[earn.STRATEGY_TYPE_HARD] {
+		config, ok := app.earnKeeper.GetAllowedVault(ctx, coin.Denom)
+		if !ok || !config.IsStrategyAllowed(earn.STRATEGY_TYPE_HARD) {
+			return fmt.Errorf("unmatched Earn HARD deposit: %s", coin)
+		}
 	}
 	inv.unmatched = remaining[earn.STRATEGY_TYPE_SAVINGS]
 	return nil

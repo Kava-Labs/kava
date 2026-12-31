@@ -340,6 +340,19 @@ func (r bkavaCustody) residuals() (unmatched, rounding sdkmath.Int) {
 	return sdk.ZeroInt(), r.earn.Sub(r.floored)
 }
 
+// Project custody after both direct deposits and all active vaults have
+// been returned. Each validator retains the same supply and delegation.
+func (inv bkavaInventory) afterSavings() bkavaInventory {
+	after := bkavaInventory{byDenom: make(map[string]*bkavaCustody), ownerDigest: sha256.New().Sum(nil)}
+	for denom, row := range inv.byDenom {
+		keep, _ := row.residuals()
+		r := after.row(denom)
+		r.supply, r.delegated = row.supply, row.delegated
+		r.bank, r.earn = keep, keep
+	}
+	return after
+}
+
 // Count whole base units that cannot be burned against this delegation.
 // A surplus with one validator cannot cover a burn with another.
 func (r bkavaCustody) uncovered() sdkmath.Int {

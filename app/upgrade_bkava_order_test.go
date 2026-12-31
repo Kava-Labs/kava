@@ -17,15 +17,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	liquid "github.com/kava-labs/kava/x/liquid/types"
-	router "github.com/kava-labs/kava/x/router/types"
 )
 
 // The SDK converts a standalone whole-token request back into shares. A prior
 // exit can move that calculation across the one-ukava boundary. Keep this
-// comparison separate from Router, which verifies positive unbonding credit.
+// comparison separate from Liquid, which verifies positive unbonding credit.
 func TestBKAVARepairExitOrder(t *testing.T) {
 	for _, prior := range []bool{false, true} {
-		t.Run(fmt.Sprintf("prior-router-exit-%v", prior), func(t *testing.T) {
+		t.Run(fmt.Sprintf("prior-wallet-exit-%v", prior), func(t *testing.T) {
 			control := runExitOrder(t, prior, false)
 			candidate := runExitOrder(t, prior, true)
 			require.Equal(t, control, candidate, "signed inputs")
@@ -179,15 +178,15 @@ func (f *exitOrderFixture) upgradeAndBurn(t *testing.T, a *App, prior, repair bo
 	}
 	f.commit(t, a)
 	c = nextProtocolBlock(t, a, &f.header, f.votes)
+	require.Equal(t, sdk.NewInt64Coin(f.wallet.Denom, 4), a.bankKeeper.GetBalance(c, f.first.addr, f.wallet.Denom))
 	if prior {
-		f.deliver(t, a, c, f.first, "router", router.NewMsgWithdrawBurnUndelegate(f.first.addr, f.validator, ukava(3)))
+		exit := liquid.NewMsgBurnUndelegate(f.first.addr, f.validator, sdk.NewInt64Coin(f.wallet.Denom, 3))
+		f.deliver(t, a, c, f.first, "wallet", &exit)
 		u, ok := a.stakingKeeper.GetUnbondingDelegation(c, f.first.addr, f.validator)
 		require.True(t, ok)
 		require.Len(t, u.Entries, 1)
 		require.Equal(t, sdk.NewInt(2), u.Entries[0].Balance)
-		remaining, err := a.earnKeeper.GetVaultAccountValue(c, f.wallet.Denom, f.first.addr)
-		require.NoError(t, err)
-		require.Equal(t, sdk.NewInt64Coin(f.wallet.Denom, 1), remaining)
+		require.Equal(t, sdk.NewInt64Coin(f.wallet.Denom, 1), a.bankKeeper.GetBalance(c, f.first.addr, f.wallet.Denom))
 	}
 	f.commit(t, a)
 	c = nextProtocolBlock(t, a, &f.header, f.votes)

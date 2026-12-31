@@ -284,7 +284,7 @@ func expectedSwapReturns(opening swapInventory) swapReturns {
 	return swapReturns{wallets: wallets, events: sdk.MarkEventsToIndex(events, nil), positions: positions, sends: sends}
 }
 
-func (r swapReturns) checkEvents(t *testing.T, events []abci.Event, upgrading bool) []abci.Event {
+func (r swapReturns) checkEvents(t *testing.T, events []abci.Event, upgrading bool) (int, []abci.Event) {
 	t.Helper()
 	return checkSettlementEvents(t, events, upgrading, swap.ModuleName, r.events,
 		settlement.EventPositionSettled, settlement.EventPoolSettled)
