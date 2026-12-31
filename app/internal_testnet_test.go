@@ -110,7 +110,7 @@ func TestInternalTestnetStaking(t *testing.T) {
 		t.Helper()
 		header.Height++
 		header.Time = blockTime
-		check := expectRewardBlock(t, app, app.NewContext(true, header))
+		check := expectRewardBlock(t, app, app.NewContext(true, header), nil)
 		events := app.BeginBlock(abci.RequestBeginBlock{
 			Header: header, LastCommitInfo: abci.CommitInfo{Votes: votes},
 		}).Events

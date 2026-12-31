@@ -1,6 +1,8 @@
 package app
 
 import (
+	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -8,6 +10,8 @@ import (
 	tmproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
+	auth "github.com/cosmos/cosmos-sdk/x/auth/types"
+	dist "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	params "github.com/cosmos/cosmos-sdk/x/params/types"
 	staking "github.com/cosmos/cosmos-sdk/x/staking/types"
 	upgrade "github.com/cosmos/cosmos-sdk/x/upgrade/types"
@@ -15,6 +19,7 @@ import (
 
 	community "github.com/kava-labs/kava/x/community/types"
 	earn "github.com/kava-labs/kava/x/earn/types"
+	kavadist "github.com/kava-labs/kava/x/kavadist/types"
 	liquid "github.com/kava-labs/kava/x/liquid/types"
 	savings "github.com/kava-labs/kava/x/savings/types"
 )
@@ -79,7 +84,7 @@ func TestV029SavingsClosure(t *testing.T) {
 				}
 				wallets := expectedSavingsReturns(app, c, mustReadEarnCustody(t, app, c))
 				check := expectWalletReturns(t, app, c, swapReturns{}, wallets)
-				updated, err := app.rehearseSavingsClosure(c, versions, repairFunding(c, tc.repair))
+				updated, err := app.runV029Upgrade(c, versions, repairFunding(c, tc.repair))
 				require.NoError(t, err)
 				check(app, c)
 				require.Empty(t, app.savingsKeeper.GetAllDeposits(c))
@@ -96,10 +101,13 @@ func TestV029SavingsClosure(t *testing.T) {
 				}
 				ubd, queued := sk.GetUnbondingDelegation(c, pool, val)
 				require.Equal(t, tc.pending >= 0, queued)
+				var id uint64
 				completion := ""
 				pending := sdk.ZeroInt()
 				if queued {
 					require.Len(t, ubd.Entries, 1)
+					id = ubd.Entries[0].UnbondingId
+					require.NotZero(t, id)
 					completion = ubd.Entries[0].CompletionTime.UTC().Format(time.RFC3339Nano)
 					pending = sdk.NewInt(tc.pending)
 					require.True(t, pending.Equal(ubd.Entries[0].Balance))
@@ -110,7 +118,7 @@ func TestV029SavingsClosure(t *testing.T) {
 				}
 				receipts := sdk.Events{}
 				for _, event := range c.EventManager().Events() {
-					if event.Type == "savings_bkava_retired" || event.Type == "savings_residual_transferred" {
+					if event.Type == savingsBKAVARetired || event.Type == savingsResidualTransferred {
 						receipts = append(receipts, event)
 					}
 				}
@@ -122,7 +130,8 @@ func TestV029SavingsClosure(t *testing.T) {
 					sdk.NewEvent("savings_bkava_retired",
 						sdk.NewAttribute("validator", val.String()), sdk.NewAttribute("burned", coin(tc.burn).String()),
 						sdk.NewAttribute("shares", released.String()), sdk.NewAttribute("recipient", pool.String()),
-						sdk.NewAttribute("pending_ukava", pending.String()), sdk.NewAttribute("completion_time", completion)),
+						sdk.NewAttribute("pending_ukava", pending.String()), sdk.NewAttribute("unbonding_id", strconv.FormatUint(id, 10)),
+						sdk.NewAttribute("completion_time", completion)),
 				}, receipts)
 				if tc.wallet > 0 {
 					checkRemainingWallet(t, app, c, val, f.bob, coin(tc.wallet))
@@ -130,7 +139,7 @@ func TestV029SavingsClosure(t *testing.T) {
 				checkSavingsInvariants(t, app, c)
 				checkRepairInvariants(t, app, c)
 				again, _ := c.CacheContext()
-				_, err = app.rehearseSavingsClosure(again, updated, liquidRewardFunding{})
+				_, err = app.runV029Upgrade(again, updated, liquidRewardFunding{})
 				require.NoError(t, err)
 				require.Empty(t, again.EventManager().Events())
 				repeated, _ := sk.GetUnbondingDelegation(again, pool, val)
@@ -196,7 +205,7 @@ func TestV029SavingsClosureMaturity(t *testing.T) {
 					c sdk.Context, _ upgrade.Plan, from module.VersionMap,
 				) (module.VersionMap, error) {
 					calls++
-					return app.rehearseSavingsClosure(c, from, liquidRewardFunding{})
+					return app.runV029Upgrade(c, from, liquidRewardFunding{})
 				})
 			}
 			run(func(app *App) {
@@ -330,7 +339,7 @@ func TestV029SavingsClosureRollback(t *testing.T) {
 		reject := func(c sdk.Context, reason string) {
 			t.Helper()
 			trial, _ := c.CacheContext()
-			_, err := app.rehearseSavingsClosure(trial, versions, funding)
+			_, err := app.runV029Upgrade(trial, versions, funding)
 			require.ErrorContains(t, err, reason)
 			require.Empty(t, trial.EventManager().Events())
 			requireSameStores(t, app, c, trial)
@@ -340,6 +349,24 @@ func TestV029SavingsClosureRollback(t *testing.T) {
 		missing, _ := ctx.CacheContext()
 		app.accountKeeper.RemoveAccount(missing, app.accountKeeper.GetAccount(missing, pool))
 		reject(missing, "invalid Community account")
+		t.Run("zero validator tokens with no survivors", func(t *testing.T) {
+			bad, _ := ctx.CacheContext()
+			change, found := sk.GetValidator(bad, val)
+			require.True(t, found)
+			change.Tokens = sdk.ZeroInt()
+			sk.SetValidator(bad, change)
+			reject(bad, "invalid Liquid backing")
+		})
+		t.Run("redirect Liquid", func(t *testing.T) {
+			bad, _ := ctx.CacheContext()
+			require.NoError(t, app.distrKeeper.SetWithdrawAddr(bad, backer, f.bob))
+			reject(bad, "unexpected Liquid reward recipient")
+		})
+		t.Run("redirect Community", func(t *testing.T) {
+			bad, _ := ctx.CacheContext()
+			require.NoError(t, app.distrKeeper.SetWithdrawAddr(bad, pool, f.bob))
+			reject(bad, "unexpected redelegation or reward recipient")
+		})
 		for _, addr := range []sdk.AccAddress{backer, pool} {
 			incoming, _ := ctx.CacheContext()
 			sk.SetRedelegationEntry(incoming, addr, f.alice.validator, val, header.Height,
@@ -354,15 +381,14 @@ func TestV029SavingsClosureRollback(t *testing.T) {
 		}
 		reject(full, staking.ErrMaxUnbondingDelegationEntries.Error())
 
-		// Same-height entries merge in the SDK. Reject the ambiguous
-		// entry after staking has written the new ID and queue index.
+		// The same height and deadline would merge in SDK AddEntry.
 		merge, _ := ctx.CacheContext()
 		end := header.Time.Add(sk.UnbondingTime(merge))
 		sk.SetUnbondingDelegationEntry(merge, pool, val, header.Height, end, sdk.ZeroInt())
-		reject(merge, "expected a new Community unbonding")
+		reject(merge, "would merge Community unbonding")
 
 		clean, _ := ctx.CacheContext()
-		updated, err := app.rehearseSavingsClosure(clean, versions, funding)
+		updated, err := app.runV029Upgrade(clean, versions, funding)
 		require.NoError(t, err)
 		require.Equal(t, uint64(2), updated[savings.ModuleName])
 		requireRetiredSubspace(t, app, clean, savings.ModuleName)
@@ -410,11 +436,13 @@ func TestV029SavingsClosureSharedRate(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				c, _ := ctx.CacheContext()
-				upgrade := app.runV029Upgrade
+				var err error
 				if tc.retire {
-					upgrade = app.rehearseSavingsClosure
+					_, err = app.runV029Upgrade(c, versions, liquidRewardFunding{})
+				} else {
+					// Control stops before retiring this fully backed deposit.
+					_, err = app.migrateV029(c, versions)
 				}
-				_, err := upgrade(c, versions, liquidRewardFunding{})
 				require.NoError(t, err)
 				queued, found := sk.GetUnbondingDelegation(c, pool, val)
 				require.Equal(t, tc.retire, found)
@@ -422,15 +450,15 @@ func TestV029SavingsClosureSharedRate(t *testing.T) {
 					require.Len(t, queued.Entries, 1)
 					require.True(t, queued.Entries[0].Balance.IsZero())
 				}
-				opening, found := sk.GetValidator(c, val)
-				require.True(t, found)
 				unbond := func(holder sdk.AccAddress, amount sdk.Coin, want int64) {
 					t.Helper()
-					quote := opening.TokensFromShares(sdk.NewDecFromInt(amount.Amount)).TruncateInt()
+					current, found := sk.GetValidator(c, val)
+					require.True(t, found)
+					_, quote := current.RemoveDelShares(sdk.NewDecFromInt(amount.Amount))
 					paid, _, err := app.liquidKeeper.BurnUndelegate(c, holder, val, amount)
 					require.NoError(t, err)
 					require.Equal(t, sdk.NewInt(want), paid)
-					require.True(t, paid.GTE(quote))
+					require.Equal(t, quote, paid)
 				}
 				unbond(f.alice.addr, first, tc.first)
 				unbond(f.bob, second, tc.second)
@@ -443,5 +471,258 @@ func TestV029SavingsClosureSharedRate(t *testing.T) {
 				checkSavingsInvariants(t, app, c)
 			})
 		}
+	})
+}
+
+// The only Savings record left at cutoff is Earn's unmatched deposit.
+// A failure on the second validator must discard the first entry, its
+// indexes and events. The corrected retry must match a clean upgrade.
+func TestV029SavingsClosureQueues(t *testing.T) {
+	g := internalTestnetGenesis(t)
+	run := newProtocolAppRunner(t, g.ChainID, MakeEncodingConfig())
+	run(func(app *App) {
+		header, votes := initInternalTestnet(t, app, g)
+		ctx := nextProtocolBlock(t, app, &header, votes)
+		sk := app.stakingKeeper
+		pool := app.accountKeeper.GetModuleAddress(community.ModuleName)
+		versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
+		var residual sdk.Coins
+		for _, vote := range votes {
+			v, found := sk.GetValidatorByConsAddr(ctx, vote.Validator.Address)
+			require.True(t, found)
+			seedLiquidDelegation(t, app, ctx, v, 9)
+			denom := app.liquidKeeper.GetLiquidStakingTokenDenom(v.GetOperator())
+			residual = residual.Add(sdk.NewInt64Coin(denom, 9))
+		}
+		addSavingsResidual(t, app, ctx, residual)
+		first, err := liquid.ParseLiquidStakingTokenDenom(residual[0].Denom)
+		require.NoError(t, err)
+		last, err := liquid.ParseLiquidStakingTokenDenom(residual[1].Denom)
+		require.NoError(t, err)
+		wallet := sdk.AccAddress(first)
+		deadline := ctx.BlockTime().Add(sk.UnbondingTime(ctx))
+		maxEntries := int(sk.MaxEntries(ctx))
+		require.Greater(t, maxEntries, 1)
+		// A different height with the same deadline, or the same height
+		// with a different deadline, must not be classified as a merge.
+		add := func(c sdk.Context, owner sdk.AccAddress, i int) {
+			height := c.BlockHeight()
+			if i == 0 {
+				height--
+			}
+			end := deadline.Add(-time.Duration(i) * time.Second)
+			ubd := sk.SetUnbondingDelegationEntry(c, owner, last, height, end, sdk.ZeroInt())
+			sk.InsertUBDQueue(c, ubd, end)
+		}
+		for i := range maxEntries {
+			add(ctx, wallet, i)
+			if i < maxEntries-1 {
+				add(ctx, pool, i)
+			}
+		}
+		previous, ok := sk.GetUnbondingDelegation(ctx, pool, last)
+		require.True(t, ok)
+		full, _ := sk.GetUnbondingDelegation(ctx, wallet, last)
+		clean, _ := ctx.CacheContext()
+		updated, err := app.runV029Upgrade(clean, versions, liquidRewardFunding{})
+		require.NoError(t, err)
+		require.Empty(t, app.savingsKeeper.GetAllDeposits(clean))
+		require.Empty(t, app.savingsKeeper.GetSavingsModuleAccountBalances(clean))
+		unchanged, _ := sk.GetUnbondingDelegation(clean, wallet, last)
+		require.Equal(t, full, unchanged)
+		queued, _ := sk.GetUnbondingDelegation(clean, pool, last)
+		require.Len(t, queued.Entries, maxEntries)
+		require.Equal(t, previous.Entries, queued.Entries[:maxEntries-1])
+		entry := queued.Entries[maxEntries-1]
+		require.True(t, entry.CompletionTime.Equal(deadline))
+		require.Equal(t, sdk.NewInt(9), entry.Balance)
+		earlier, _ := sk.GetUnbondingDelegation(clean, pool, first)
+		require.Len(t, earlier.Entries, 1)
+		require.Equal(t, earlier.Entries[0].UnbondingId+1, entry.UnbondingId)
+		checkRepairInvariants(t, app, clean)
+
+		conflict, _ := ctx.CacheContext()
+		merge := previous
+		merge.Entries = slices.Clone(previous.Entries)
+		merge.Entries[0].CreationHeight = ctx.BlockHeight()
+		sk.SetUnbondingDelegation(conflict, merge)
+		retry, _ := conflict.CacheContext()
+		_, err = app.runV029Upgrade(retry, versions, liquidRewardFunding{})
+		require.ErrorContains(t, err, "would merge Community unbonding")
+		require.ErrorContains(t, err, last.String())
+		require.Empty(t, retry.EventManager().Events())
+		requireSameStores(t, app, conflict, retry)
+		sk.SetUnbondingDelegation(retry, previous)
+		again, err := app.runV029Upgrade(retry, versions, liquidRewardFunding{})
+		require.NoError(t, err)
+		require.Equal(t, updated, again)
+		require.Equal(t, clean.EventManager().Events(), retry.EventManager().Events())
+		requireSameStores(t, app, clean, retry)
+
+		// All nine shares on the last validator now belong to a wallet.
+		// Its unmatched coins can burn even with no Community slot left.
+		zero, _ := ctx.CacheContext()
+		add(zero, pool, maxEntries-1)
+		want, _ := sk.GetUnbondingDelegation(zero, pool, last)
+		funds := TestApp{App: *app}
+		require.NoError(t, funds.FundAccount(zero, wallet, sdk.NewCoins(residual[1])))
+		_, err = app.runV029Upgrade(zero, versions, liquidRewardFunding{})
+		require.NoError(t, err)
+		got, _ := sk.GetUnbondingDelegation(zero, pool, last)
+		require.Equal(t, want, got)
+		require.Equal(t, residual[1], app.bankKeeper.GetSupply(zero, residual[1].Denom))
+		require.Empty(t, app.savingsKeeper.GetAllDeposits(zero))
+		checkRepairInvariants(t, app, zero)
+	})
+}
+
+// Returning ukava can increase a payout capped by the Community balance.
+// The existing staking payout still pays at most the 20 ukava accrued.
+func TestV029SavingsClosureCommunityPayout(t *testing.T) {
+	g := internalTestnetGenesis(t)
+	run := newProtocolAppRunner(t, g.ChainID, MakeEncodingConfig())
+	run(func(app *App) {
+		header, votes := initInternalTestnet(t, app, g)
+		ctx := nextProtocolBlock(t, app, &header, votes)
+		pool := app.accountKeeper.GetModuleAddress(community.ModuleName)
+		fees := app.accountKeeper.GetModuleAddress(auth.FeeCollectorName)
+		bank, keeper := app.bankKeeper, app.communityKeeper
+		for _, available := range []int64{0, 5, 20, 100} {
+			c, _ := ctx.CacheContext()
+			excess := bank.GetBalance(c, pool, "ukava").Sub(ukava(available))
+			require.NoError(t, bank.SendCoinsFromModuleToModule(
+				c, community.ModuleName, kavadist.ModuleName, sdk.NewCoins(excess)))
+			addSavingsResidual(t, app, c, sdk.NewCoins(ukava(7), sdk.NewInt64Coin("bnb", 2)))
+			keeper.SetParams(c, community.NewParams(sdk.NewDec(10)))
+			keeper.SetStakingRewardsState(c, community.NewStakingRewardsState(c.BlockTime().Add(-2*time.Second), sdk.ZeroDec()))
+			before := bank.GetAllBalances(c, pool)
+			opening := bank.GetBalance(c, fees, "ukava")
+			_, err := app.runV029Upgrade(c, app.upgradeKeeper.GetModuleVersionMap(c), liquidRewardFunding{})
+			require.NoError(t, err)
+			require.Empty(t, app.savingsKeeper.GetAllDeposits(c))
+			require.Empty(t, app.savingsKeeper.GetSavingsModuleAccountBalances(c))
+			keeper.PayoutAccumulatedStakingRewards(c)
+			paid := ukava(min(20, available+7))
+			require.Equal(t, opening.Add(paid), bank.GetBalance(c, fees, "ukava"))
+			require.Equal(t, before.Add(sdk.NewInt64Coin("bnb", 2), ukava(7)).Sub(paid), bank.GetAllBalances(c, pool))
+			keeper.PayoutAccumulatedStakingRewards(c)
+			require.Equal(t, opening.Add(paid), bank.GetBalance(c, fees, "ukava"))
+		}
+	})
+}
+
+// Ordinary undelegation of the operator's own stake leaves only Liquid on
+// a jailed validator. The SDK removes it when the last delegation exits
+// after the validator unbonds. Its commission and Community's later payment
+// are distinct obligations.
+func TestV029SavingsClosureLastDelegation(t *testing.T) {
+	g := internalTestnetGenesis(t)
+	run := newProtocolAppRunner(t, g.ChainID, MakeEncodingConfig())
+	run(func(app *App) {
+		header, votes := initInternalTestnet(t, app, g)
+		ctx := nextProtocolBlock(t, app, &header, votes)
+		sk := app.stakingKeeper
+		v, ok := sk.GetValidatorByConsAddr(ctx, votes[1].Validator.Address)
+		require.True(t, ok)
+		val := v.GetOperator()
+		operator := sdk.AccAddress(val)
+		seedLiquidDelegation(t, app, ctx, v, 13)
+		coin := sdk.NewInt64Coin(app.liquidKeeper.GetLiquidStakingTokenDenom(val), 13)
+		addSavingsResidual(t, app, ctx, sdk.NewCoins(coin))
+		delegation, ok := sk.GetDelegation(ctx, operator, val)
+		require.True(t, ok)
+		end, err := sk.Undelegate(ctx, operator, val, delegation.Shares)
+		require.NoError(t, err)
+		pool := app.accountKeeper.GetModuleAddress(community.ModuleName)
+		versions := app.upgradeKeeper.GetModuleVersionMap(ctx)
+
+		finish := func() {
+			app.EndBlock(abci.RequestEndBlock{Height: header.Height})
+			app.Commit()
+		}
+		finish()
+		ctx = nextProtocolBlock(t, app, &header, votes[:1])
+		v, ok = sk.GetValidator(ctx, val)
+		require.True(t, ok)
+		require.True(t, v.Jailed && v.IsUnbonding())
+		// Add both a payable commission and fractional dust.
+		d := app.distrKeeper
+		funds := TestApp{App: *app}
+		require.NoError(t, funds.FundModuleAccount(ctx, dist.ModuleName, sdk.NewCoins(ukava(8))))
+		accrued := d.GetValidatorAccumulatedCommission(ctx, val)
+		accrued.Commission = accrued.Commission.Add(sdk.NewDecCoinFromDec("ukava", sdk.NewDecWithPrec(725, 2)))
+		d.SetValidatorAccumulatedCommission(ctx, val, accrued)
+		out := d.GetValidatorOutstandingRewards(ctx, val)
+		out.Rewards = out.Rewards.Add(sdk.NewDecCoinFromCoin(ukava(8)))
+		d.SetValidatorOutstandingRewards(ctx, val, out)
+		want, _ := accrued.Commission.TruncateDecimal()
+
+		unbonding, _ := ctx.CacheContext()
+		require.NoError(t, d.SetWithdrawAddr(unbonding, operator, pool))
+		beforePool := app.bankKeeper.GetAllBalances(unbonding, pool)
+		_, err = app.runV029Upgrade(unbonding, versions, liquidRewardFunding{})
+		require.NoError(t, err)
+		v, ok = sk.GetValidator(unbonding, val)
+		require.True(t, ok)
+		require.True(t, v.Jailed && v.IsUnbonding() && v.DelegatorShares.IsZero())
+		require.Equal(t, beforePool, app.bankKeeper.GetAllBalances(unbonding, pool))
+		checkRepairInvariants(t, app, unbonding)
+		// The validator matures before the new Community unbonding.
+		mature := unbonding.WithBlockTime(v.UnbondingTime).WithBlockHeight(header.Height + 1)
+		sk.UnbondAllMatureValidators(mature)
+		_, ok = sk.GetValidator(mature, val)
+		require.False(t, ok)
+		require.Equal(t, beforePool.Add(want...), app.bankKeeper.GetAllBalances(mature, pool))
+		pending, ok := sk.GetUnbondingDelegation(mature, pool, val)
+		require.True(t, ok)
+		require.Len(t, pending.Entries, 1)
+		require.True(t, pending.Entries[0].CompletionTime.After(mature.BlockTime()))
+		checkRepairInvariants(t, app, mature)
+		finish()
+
+		header.Time = end
+		nextProtocolBlock(t, app, &header, votes[:1])
+		finish()
+		ctx = nextProtocolBlock(t, app, &header, votes[:1])
+		v, ok = sk.GetValidator(ctx, val)
+		require.True(t, ok)
+		require.True(t, v.Jailed && v.IsUnbonded())
+		require.Equal(t, sdk.NewDec(13), v.DelegatorShares)
+		// The public SDK setter rejects blocked addresses. A malformed
+		// stored recipient must still roll back an unsuccessful final hook.
+		bad, _ := ctx.CacheContext()
+		blocked := app.accountKeeper.GetModuleAddress(savings.ModuleName)
+		require.Error(t, d.SetWithdrawAddr(bad, operator, blocked))
+		d.SetDelegatorWithdrawAddr(bad, operator, blocked)
+		attempt, _ := bad.CacheContext()
+		_, err = app.runV029Upgrade(attempt, versions, liquidRewardFunding{})
+		require.ErrorContains(t, err, "unsettled rewards for removed validator")
+		require.Empty(t, attempt.EventManager().Events())
+		requireSameStores(t, app, bad, attempt)
+
+		recipient := app.accountKeeper.GetModuleAddress(earn.ModuleName)
+		require.NoError(t, d.SetWithdrawAddr(ctx, operator, recipient))
+		before := app.bankKeeper.GetAllBalances(ctx, recipient)
+		_, err = app.runV029Upgrade(ctx, versions, liquidRewardFunding{})
+		require.NoError(t, err)
+		require.Equal(t, before.Add(want...), app.bankKeeper.GetAllBalances(ctx, recipient))
+		_, ok = sk.GetValidator(ctx, val)
+		require.False(t, ok)
+		ubd, ok := sk.GetUnbondingDelegation(ctx, pool, val)
+		require.True(t, ok)
+		require.Len(t, ubd.Entries, 1)
+		require.Equal(t, sdk.NewInt(13), ubd.Entries[0].Balance)
+		checkRepairInvariants(t, app, ctx)
+		finish()
+
+		header.Time = ubd.Entries[0].CompletionTime
+		ctx = nextProtocolBlock(t, app, &header, votes[:1])
+		opening := app.bankKeeper.GetBalance(ctx, pool, "ukava")
+		finish()
+		ctx = app.NewContext(true, header)
+		require.Equal(t, opening.Add(ukava(13)), app.bankKeeper.GetBalance(ctx, pool, "ukava"))
+		_, ok = sk.GetUnbondingDelegation(ctx, pool, val)
+		require.False(t, ok)
+		checkRepairInvariants(t, app, ctx)
 	})
 }

@@ -22,9 +22,7 @@ import (
 	upgrade "github.com/cosmos/cosmos-sdk/x/upgrade/types"
 	"github.com/stretchr/testify/require"
 
-	earn "github.com/kava-labs/kava/x/earn/types"
 	liquid "github.com/kava-labs/kava/x/liquid/types"
-	savings "github.com/kava-labs/kava/x/savings/types"
 )
 
 func repairFunding(ctx sdk.Context, rewards int64) liquidRewardFunding {
@@ -305,7 +303,7 @@ func TestBKAVARepairBudgetAndRollback(t *testing.T) {
 	})
 }
 
-// Even an unmatched Savings deposit contributes to the outstanding supply.
+// Wallet coins survive the upgrade and still need one share per unit.
 // A jailed validator must stay jailed and the new tokens go to the non-bonded pool.
 func TestBKAVARepairFractionalBacking(t *testing.T) {
 	genesis := internalTestnetGenesis(t)
@@ -347,9 +345,7 @@ func TestBKAVARepairFractionalBacking(t *testing.T) {
 			} {
 				c, _ := ctx.CacheContext()
 				coins := sdk.NewCoins(sdk.NewInt64Coin(denom, tc.supply))
-				require.NoError(t, funds.FundModuleAccount(c, savings.ModuleName, coins))
-				owner := app.accountKeeper.GetModuleAccount(c, earn.ModuleName).GetAddress()
-				app.savingsKeeper.SetDeposit(c, savings.NewDeposit(owner, coins))
+				require.NoError(t, funds.FundAccount(c, sdk.AccAddress(other.GetOperator()), coins))
 				before, err := readBKAVACustody(app, c)
 				require.NoError(t, err)
 				require.Equal(t, sdk.MustNewDecFromStr("3.333333333333333333"), before.byDenom[denom].delegated)

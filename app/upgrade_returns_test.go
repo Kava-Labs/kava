@@ -15,14 +15,16 @@ import (
 	bank "github.com/cosmos/cosmos-sdk/x/bank/types"
 	"github.com/stretchr/testify/require"
 
+	community "github.com/kava-labs/kava/x/community/types"
 	"github.com/kava-labs/kava/x/earn/settlement"
 	earn "github.com/kava-labs/kava/x/earn/types"
+	liquid "github.com/kava-labs/kava/x/liquid/types"
 	savings "github.com/kava-labs/kava/x/savings/types"
 )
 
 type savingsReturns struct {
 	wallets                  map[string]sdk.Coins // raw address bytes
-	events                   sdk.Events
+	events, residuals        sdk.Events
 	positions, direct, sends int
 }
 
@@ -34,16 +36,20 @@ func expectedSavingsReturns(app *App, before sdk.Context, inv earnInventory) sav
 	r := savingsReturns{wallets: make(map[string]sdk.Coins)}
 	emit := func(event sdk.Event) { r.events = append(r.events, event) }
 	attr := sdk.NewAttribute
+	transfer := func(owner sdk.AccAddress, coins sdk.Coins) sdk.Events {
+		return sdk.Events{
+			bank.NewCoinSpentEvent(sender, coins), bank.NewCoinReceivedEvent(owner, coins),
+			sdk.NewEvent(bank.EventTypeTransfer, attr("recipient", owner.String()),
+				attr("sender", sender.String()), attr("amount", coins.String())),
+			sdk.NewEvent(sdk.EventTypeMessage, attr("sender", sender.String())),
+		}
+	}
 	send := func(owner sdk.AccAddress, coins sdk.Coins) {
 		r.wallets[string(owner)] = r.wallets[string(owner)].Add(coins...)
 		if coins.Empty() {
 			return
 		}
-		emit(bank.NewCoinSpentEvent(sender, coins))
-		emit(bank.NewCoinReceivedEvent(owner, coins))
-		emit(sdk.NewEvent(bank.EventTypeTransfer, attr("recipient", owner.String()),
-			attr("sender", sender.String()), attr("amount", coins.String())))
-		emit(sdk.NewEvent(sdk.EventTypeMessage, attr("sender", sender.String())))
+		r.events = append(r.events, transfer(owner, coins)...)
 		r.sends++
 	}
 	for _, denom := range slices.Sorted(maps.Keys(inv.allocations)) {
@@ -67,14 +73,42 @@ func expectedSavingsReturns(app *App, before sdk.Context, inv earnInventory) sav
 			attr("depositor", d.Depositor.String()), attr("amount", d.Amount.String())))
 		r.direct++
 	}
+	backer := app.accountKeeper.GetModuleAddress(liquid.ModuleName)
+	pool := app.accountKeeper.GetModuleAddress(community.ModuleName)
+	for _, coin := range inv.unmatched {
+		coins := sdk.NewCoins(coin)
+		if isBKAVADenom(coin.Denom) {
+			r.residuals = append(r.residuals, transfer(backer, coins)...)
+			r.residuals = append(r.residuals, bank.NewCoinSpentEvent(backer, coins), bank.NewCoinBurnEvent(backer, coins))
+		} else {
+			r.residuals = append(r.residuals, transfer(pool, coins)...)
+			r.residuals = append(r.residuals, sdk.NewEvent(savingsResidualTransferred,
+				attr("sender", sender.String()), attr("depositor", depositor.String()),
+				attr("recipient", pool.String()), attr("amount", coin.String())))
+		}
+	}
 	return r
 }
 
-func (r savingsReturns) checkEvents(t *testing.T, events []abci.Event, upgrading bool) (int, []abci.Event) {
+func (r savingsReturns) checkEvents(t *testing.T, events []abci.Event, upgrading bool) (int, []abci.Event, int) {
 	t.Helper()
-	want := sdk.MarkEventsToIndex(r.events.ToABCIEvents(), nil)
-	return checkSettlementEvents(t, events, upgrading, savings.ModuleName, want,
-		settlement.EventPositionSettled, settlement.EventVaultSettled, settlement.EventDepositSettled)
+	// Wallet payments end with a receipt. Migrations may emit other
+	// events before the first residual transfer.
+	receipts := []string{settlement.EventPositionSettled, settlement.EventVaultSettled, settlement.EventDepositSettled}
+	end := 0
+	for i, event := range events {
+		if slices.Contains(receipts, event.Type) {
+			end = i + 1
+		}
+	}
+	start, credits := checkSettlementEvents(t, events[:end], upgrading, savings.ModuleName,
+		sdk.MarkEventsToIndex(r.events.ToABCIEvents(), nil), append(receipts, savingsResidualTransferred)...)
+	residual, _ := checkSettlementEvents(t, events[end:], upgrading, savings.ModuleName,
+		sdk.MarkEventsToIndex(r.residuals.ToABCIEvents(), nil), savingsResidualTransferred)
+	if residual >= 0 {
+		residual += end
+	}
+	return start, credits, residual
 }
 
 // Return the start and contents of the contiguous settlement sequence in
